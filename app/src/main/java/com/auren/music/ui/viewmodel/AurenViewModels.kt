@@ -1,0 +1,717 @@
+package com.auren.music.ui.viewmodel
+
+import android.net.Uri
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.ViewModelProvider
+import androidx.lifecycle.viewModelScope
+import com.auren.music.di.AurenAppContainer
+import com.auren.music.data.local.prefs.AudioQualityPreference
+import com.auren.music.data.local.prefs.AurenSettings
+import com.auren.music.domain.model.AlbumDetail
+import com.auren.music.domain.model.AlbumRef
+import com.auren.music.domain.model.ArtistDetail
+import com.auren.music.domain.model.ArtistRef
+import com.auren.music.domain.model.BrowseCategory
+import com.auren.music.domain.model.DownloadItem
+import com.auren.music.domain.model.HomeSection
+import com.auren.music.domain.model.LyricsSourceId
+import com.auren.music.domain.model.PlaylistDetail
+import com.auren.music.domain.model.PlaylistSummary
+import com.auren.music.domain.model.ProviderId
+import com.auren.music.domain.model.SearchFilter
+import com.auren.music.domain.model.SearchResultPage
+import com.auren.music.domain.model.Track
+import kotlinx.coroutines.FlowPreview
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.debounce
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.firstOrNull
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+
+enum class HomeFilterChip(val label: String) {
+    ALL("All"),
+    DISCOVER("Discover"),
+    CHARTS("Charts"),
+    LOCAL("Local"),
+}
+
+data class HomeUiState(
+    val selectedChip: HomeFilterChip = HomeFilterChip.ALL,
+    val isLoading: Boolean = true,
+    val sections: List<HomeSection> = emptyList(),
+    val errorMessage: String? = null,
+)
+
+class HomeViewModel(private val container: AurenAppContainer) : ViewModel() {
+    private val _uiState = MutableStateFlow(HomeUiState())
+    val uiState: StateFlow<HomeUiState> = _uiState.asStateFlow()
+
+    val recentTracks: StateFlow<List<Track>> = container.libraryRepository.recentlyPlayed
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    val localTracks: StateFlow<List<Track>> = container.localAudioProvider.observeLocalTracks()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    private var homeLoadJob: Job? = null
+
+    init {
+        loadHome(forceRefresh = false)
+    }
+
+    fun selectChip(chip: HomeFilterChip) {
+        _uiState.update { it.copy(selectedChip = chip) }
+    }
+
+    fun loadHome(forceRefresh: Boolean = true) {
+        homeLoadJob?.cancel()
+        homeLoadJob = viewModelScope.launch {
+            _uiState.update { cur ->
+                cur.copy(
+                    isLoading = cur.sections.isEmpty(),
+                    errorMessage = null,
+                )
+            }
+            container.discoveryRepository.observeHomeFeed(forceRefresh = forceRefresh)
+                .collect { snap ->
+                    if (snap.sections.isNotEmpty()) {
+                        container.prefetchTopFeedCovers(snap.sections)
+                    }
+                    _uiState.update { cur ->
+                        cur.copy(
+                            isLoading = snap.isRefreshing && snap.sections.isEmpty(),
+                            sections = snap.sections.ifEmpty { cur.sections },
+                            errorMessage = snap.errorMessage,
+                        )
+                    }
+                }
+        }
+    }
+}
+
+data class SearchUiState(
+    val query: String = "",
+    val filter: SearchFilter = SearchFilter.ALL,
+    val suggestions: List<String> = emptyList(),
+    val results: SearchResultPage = SearchResultPage(),
+    val isLoading: Boolean = false,
+    val isLoadingMore: Boolean = false,
+    val activeCategory: BrowseCategory? = null,
+    val errorMessage: String? = null,
+    val hasSearched: Boolean = false,
+)
+
+@OptIn(FlowPreview::class)
+class SearchViewModel(private val container: AurenAppContainer) : ViewModel() {
+    private val queryFlow = MutableStateFlow("")
+    private val _uiState = MutableStateFlow(SearchUiState())
+    val uiState: StateFlow<SearchUiState> = _uiState.asStateFlow()
+
+    val recentSearches: StateFlow<List<String>> = container.searchRepository.observeRecentSearches()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    private val _categoryCovers = MutableStateFlow<Map<String, List<String>>>(emptyMap())
+    val categoryCovers: StateFlow<Map<String, List<String>>> = _categoryCovers.asStateFlow()
+    private val inFlightCoverIds = mutableSetOf<String>()
+
+    private var searchJob: Job? = null
+
+    fun ensureCategoryCovers(category: BrowseCategory) {
+        if (_categoryCovers.value.containsKey(category.id) || !inFlightCoverIds.add(category.id)) return
+        viewModelScope.launch {
+            val urls = container.discoveryRepository.loadCategoryTracks(category)
+                .getOrNull()
+                ?.let { page ->
+                    (page.tracks.mapNotNull { it.artworkUrl } +
+                        page.albums.mapNotNull { it.artworkUrl } +
+                        page.playlists.mapNotNull { it.artworkUrl })
+                        .filter { it.isNotBlank() }
+                        .distinct()
+                        .take(3)
+                }.orEmpty()
+            if (urls.isNotEmpty()) {
+                _categoryCovers.update { it + (category.id to urls) }
+            }
+            inFlightCoverIds.remove(category.id)
+        }
+    }
+
+    init {
+        viewModelScope.launch {
+            queryFlow
+                .debounce(350L)
+                .distinctUntilChanged()
+                .collect { q ->
+                    if (q.isBlank()) {
+                        _uiState.update { it.copy(suggestions = emptyList()) }
+                    } else if (!_uiState.value.hasSearched || _uiState.value.query == q) {
+                        val sug = container.searchRepository.suggestions(q).getOrDefault(emptyList())
+                        _uiState.update { it.copy(suggestions = sug) }
+                    }
+                }
+        }
+    }
+
+    fun onQueryChanged(newQuery: String) {
+        _uiState.update {
+            it.copy(
+                query = newQuery,
+                activeCategory = null,
+                errorMessage = null,
+                hasSearched = if (newQuery.isBlank()) false else it.hasSearched,
+                results = if (newQuery.isBlank()) SearchResultPage() else it.results,
+            )
+        }
+        queryFlow.value = newQuery
+    }
+
+    fun selectFilter(filter: SearchFilter) {
+        _uiState.update { it.copy(filter = filter) }
+        val q = _uiState.value.query.trim()
+        if (q.isNotEmpty()) executeSearch(q, filter)
+    }
+
+    fun submitSearch(queryOverride: String? = null) {
+        val q = (queryOverride ?: _uiState.value.query).trim()
+        if (q.isEmpty()) return
+        _uiState.update { it.copy(query = q, activeCategory = null, suggestions = emptyList()) }
+        viewModelScope.launch { container.searchRepository.recordSearch(q) }
+        executeSearch(q, _uiState.value.filter)
+    }
+
+    fun openCategory(category: BrowseCategory) {
+        _uiState.update {
+            it.copy(
+                activeCategory = category,
+                query = category.title,
+                suggestions = emptyList(),
+                isLoading = true,
+                hasSearched = true,
+                errorMessage = null,
+            )
+        }
+        searchJob?.cancel()
+        searchJob = viewModelScope.launch {
+            container.discoveryRepository.loadCategoryTracks(category)
+                .onSuccess { page ->
+                    _uiState.update { it.copy(results = page, isLoading = false) }
+                }
+                .onFailure { err ->
+                    _uiState.update {
+                        it.copy(
+                            isLoading = false,
+                            errorMessage = err.message ?: "Unable to load ${category.title}.",
+                        )
+                    }
+                }
+        }
+    }
+
+    fun clearSearch() {
+        searchJob?.cancel()
+        queryFlow.value = ""
+        _uiState.value = SearchUiState(filter = _uiState.value.filter)
+    }
+
+    fun loadMore() {
+        val s = _uiState.value
+        val cont = s.results.continuation ?: return
+        if (s.isLoadingMore || s.query.isBlank()) return
+        _uiState.update { it.copy(isLoadingMore = true) }
+        viewModelScope.launch {
+            container.searchRepository.search(s.query, s.filter, continuation = cont, includeLocal = false)
+                .onSuccess { more ->
+                    _uiState.update { cur ->
+                        cur.copy(
+                            isLoadingMore = false,
+                            results = SearchResultPage(
+                                tracks = (cur.results.tracks + more.tracks).distinctBy { it.compositeKey },
+                                artists = (cur.results.artists + more.artists).distinctBy { "${it.providerId}:${it.id}" },
+                                albums = (cur.results.albums + more.albums).distinctBy { "${it.providerId}:${it.id}" },
+                                playlists = (cur.results.playlists + more.playlists).distinctBy { it.id },
+                                continuation = more.continuation,
+                            ),
+                        )
+                    }
+                }
+                .onFailure {
+                    _uiState.update { it.copy(isLoadingMore = false) }
+                }
+        }
+    }
+
+    fun deleteRecent(q: String) {
+        viewModelScope.launch { container.searchRepository.deleteSearch(q) }
+    }
+
+    fun clearRecent() {
+        viewModelScope.launch { container.searchRepository.clearSearchHistory() }
+    }
+
+    private fun executeSearch(query: String, filter: SearchFilter) {
+        searchJob?.cancel()
+        _uiState.update { it.copy(isLoading = true, hasSearched = true, errorMessage = null) }
+        searchJob = viewModelScope.launch {
+            container.searchRepository.search(query, filter, continuation = null, includeLocal = true)
+                .onSuccess { page ->
+                    _uiState.update {
+                        it.copy(
+                            results = page,
+                            isLoading = false,
+                            errorMessage = null,
+                        )
+                    }
+                }
+                .onFailure { err ->
+                    _uiState.update {
+                        it.copy(
+                            isLoading = false,
+                            errorMessage = err.message ?: "Search failed. Check your connection or try Local Audio.",
+                        )
+                    }
+                }
+        }
+    }
+}
+
+enum class LibraryTab(val label: String) {
+    PLAYLISTS("Playlists"),
+    FAVORITES("Favorites"),
+    LOCAL("Local"),
+    ALBUMS("Albums"),
+    ARTISTS("Artists"),
+    HISTORY("History"),
+    DOWNLOADS("Downloads"),
+}
+
+class LibraryViewModel(private val container: AurenAppContainer) : ViewModel() {
+    private val _selectedTab = MutableStateFlow(LibraryTab.PLAYLISTS)
+    val selectedTab: StateFlow<LibraryTab> = _selectedTab.asStateFlow()
+
+    private val _statusMessage = MutableStateFlow<String?>(null)
+    val statusMessage: StateFlow<String?> = _statusMessage.asStateFlow()
+
+    val playlists: StateFlow<List<PlaylistSummary>> = container.playlistRepository.observeUserPlaylists()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    val favorites: StateFlow<List<Track>> = container.libraryRepository.favorites
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    val favoriteKeys: StateFlow<Set<String>> = container.libraryRepository.favoriteKeys
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptySet())
+
+    val savedAlbums: StateFlow<List<AlbumRef>> = container.libraryRepository.savedAlbums
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    val savedArtists: StateFlow<List<ArtistRef>> = container.libraryRepository.savedArtists
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    val history: StateFlow<List<Track>> = container.libraryRepository.listeningHistory
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    val historyTimeline: StateFlow<List<com.auren.music.domain.model.HistoryTimelineEntry>> =
+        container.libraryRepository.historyTimeline
+            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    fun deleteHistoryEntry(historyId: Long) {
+        viewModelScope.launch {
+            container.libraryRepository.deleteHistoryEntry(historyId)
+            _statusMessage.value = "Removed from history"
+        }
+    }
+
+    fun clearHistory() {
+        viewModelScope.launch {
+            container.libraryRepository.clearHistory()
+            _statusMessage.value = "Listening history cleared"
+        }
+    }
+
+    val localTracks: StateFlow<List<Track>> = container.localAudioProvider.observeLocalTracks()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    val downloads: StateFlow<List<DownloadItem>> = container.downloadRepository.observeDownloads()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    fun selectTab(tab: LibraryTab) { _selectedTab.value = tab }
+    fun clearMessage() { _statusMessage.value = null }
+
+    fun toggleFavorite(track: Track) {
+        viewModelScope.launch {
+            val added = container.libraryRepository.toggleFavorite(track)
+            _statusMessage.value = if (added) "Added to Favorites" else "Removed from Favorites"
+        }
+    }
+
+    fun createPlaylist(name: String, description: String? = null) {
+        viewModelScope.launch {
+            container.playlistRepository.createPlaylist(name, description)
+            _statusMessage.value = "Playlist '$name' created"
+        }
+    }
+
+    fun renamePlaylist(playlistId: Long, newName: String) {
+        viewModelScope.launch {
+            container.playlistRepository.renamePlaylist(playlistId, newName)
+            _statusMessage.value = "Playlist renamed"
+        }
+    }
+
+    fun deletePlaylist(playlistId: Long) {
+        viewModelScope.launch {
+            container.playlistRepository.deletePlaylist(playlistId)
+            _statusMessage.value = "Playlist deleted"
+        }
+    }
+
+    fun addTrackToPlaylist(playlistId: Long, track: Track) {
+        viewModelScope.launch {
+            container.playlistRepository.addTrackToPlaylist(playlistId, track)
+            _statusMessage.value = "Added '${track.title}' to playlist"
+        }
+    }
+
+    fun saveQueueAsPlaylist(name: String, tracks: List<Track>) {
+        if (tracks.isEmpty()) return
+        viewModelScope.launch {
+            container.playlistRepository.saveQueueAsPlaylist(name, tracks)
+            _statusMessage.value = "Saved ${tracks.size} tracks to '$name'"
+        }
+    }
+
+    fun importPlaylistJson(json: String) {
+        viewModelScope.launch {
+            container.playlistRepository.importPlaylistJson(json)
+                .onSuccess { _statusMessage.value = "Playlist imported successfully" }
+                .onFailure { _statusMessage.value = "Import failed: ${it.message}" }
+        }
+    }
+
+    suspend fun exportPlaylistJson(playlistId: Long): String =
+        container.playlistRepository.exportPlaylistJson(playlistId)
+
+    fun scanLocalAudio() {
+        viewModelScope.launch {
+            container.localAudioProvider.scanMediaStore()
+                .onSuccess { count -> _statusMessage.value = "Scanned $count local audio tracks" }
+                .onFailure { err -> _statusMessage.value = "Local scan failed: ${err.message}" }
+        }
+    }
+
+    fun importLocalFile(uri: Uri) {
+        viewModelScope.launch {
+            container.localAudioProvider.importAudioUri(uri)
+                .onSuccess { tr -> _statusMessage.value = "Imported '${tr.title}'" }
+                .onFailure { err -> _statusMessage.value = "Audio import failed: ${err.message}" }
+        }
+    }
+
+    fun importLocalFolder(treeUri: Uri) {
+        viewModelScope.launch {
+            container.localAudioProvider.importAudioFolder(treeUri)
+                .onSuccess { count -> _statusMessage.value = "Imported $count tracks from folder" }
+                .onFailure { err -> _statusMessage.value = "Folder import failed: ${err.message}" }
+        }
+    }
+
+    fun pauseDownload(key: String) = viewModelScope.launch { container.downloadRepository.pause(key) }
+    fun resumeDownload(key: String) = viewModelScope.launch { container.downloadRepository.resume(key) }
+    fun cancelDownload(key: String) = viewModelScope.launch { container.downloadRepository.cancel(key) }
+    fun retryDownload(key: String) = viewModelScope.launch { container.downloadRepository.retry(key) }
+    fun deleteDownload(key: String) = viewModelScope.launch { container.downloadRepository.deleteDownloadedFile(key) }
+}
+
+sealed interface DetailUiState {
+    data object Loading : DetailUiState
+    data class Artist(val detail: ArtistDetail, val isSaved: Boolean) : DetailUiState
+    data class Album(val detail: AlbumDetail, val isSaved: Boolean) : DetailUiState
+    data class RemotePlaylist(val detail: PlaylistDetail) : DetailUiState
+    data class LocalPlaylist(val summary: PlaylistSummary, val tracks: List<Track>) : DetailUiState
+    data class Error(val message: String) : DetailUiState
+}
+
+class DetailViewModel(private val container: AurenAppContainer) : ViewModel() {
+    private val _uiState = MutableStateFlow<DetailUiState>(DetailUiState.Loading)
+    val uiState: StateFlow<DetailUiState> = _uiState.asStateFlow()
+
+    private var activeLocalPlaylistId: Long? = null
+    private var localObserverJob: Job? = null
+
+    fun loadArtist(providerId: ProviderId, artistId: String) {
+        localObserverJob?.cancel()
+        _uiState.value = DetailUiState.Loading
+        viewModelScope.launch {
+            val savedKey = "${providerId.key}:$artistId"
+            val isSaved = container.database.libraryDao().getAllSavedArtists().any { it.compositeKey == savedKey }
+            container.metadataRepository.getArtist(providerId, artistId)
+                .onSuccess { _uiState.value = DetailUiState.Artist(it, isSaved) }
+                .onFailure { _uiState.value = DetailUiState.Error(it.message ?: "Could not load artist.") }
+        }
+    }
+
+    fun loadAlbum(providerId: ProviderId, albumId: String) {
+        localObserverJob?.cancel()
+        _uiState.value = DetailUiState.Loading
+        viewModelScope.launch {
+            val savedKey = "${providerId.key}:$albumId"
+            val isSaved = container.database.libraryDao().getAllSavedAlbums().any { it.compositeKey == savedKey }
+            container.metadataRepository.getAlbum(providerId, albumId)
+                .onSuccess { _uiState.value = DetailUiState.Album(it, isSaved) }
+                .onFailure { _uiState.value = DetailUiState.Error(it.message ?: "Could not load album.") }
+        }
+    }
+
+    fun loadRemotePlaylist(providerId: ProviderId, playlistId: String) {
+        localObserverJob?.cancel()
+        _uiState.value = DetailUiState.Loading
+        viewModelScope.launch {
+            container.metadataRepository.getPlaylist(providerId, playlistId)
+                .onSuccess { _uiState.value = DetailUiState.RemotePlaylist(it) }
+                .onFailure { _uiState.value = DetailUiState.Error(it.message ?: "Could not load playlist.") }
+        }
+    }
+
+    fun loadLocalPlaylist(playlistId: Long) {
+        activeLocalPlaylistId = playlistId
+        localObserverJob?.cancel()
+        _uiState.value = DetailUiState.Loading
+        localObserverJob = viewModelScope.launch {
+            container.playlistRepository.observePlaylistTracks(playlistId).collect { tracks ->
+                val meta = container.database.playlistDao().getPlaylistById(playlistId)
+                if (meta == null) {
+                    _uiState.value = DetailUiState.Error("Playlist not found.")
+                } else {
+                    _uiState.value = DetailUiState.LocalPlaylist(
+                        summary = PlaylistSummary(
+                            id = meta.id.toString(),
+                            providerId = ProviderId.LOCAL,
+                            name = meta.name,
+                            description = meta.description,
+                            creator = "You",
+                            artworkUrl = meta.artworkUrl ?: tracks.firstOrNull { !it.artworkUrl.isNullOrBlank() }?.artworkUrl,
+                            trackCount = tracks.size,
+                            isLocalUserPlaylist = true,
+                        ),
+                        tracks = tracks,
+                    )
+                }
+            }
+        }
+    }
+
+    fun toggleSaveArtist(detail: ArtistDetail) {
+        viewModelScope.launch {
+            val saved = container.libraryRepository.toggleSaveArtist(
+                ArtistRef(detail.id, detail.name, detail.providerId, detail.artworkUrl)
+            )
+            _uiState.value = DetailUiState.Artist(detail, saved)
+        }
+    }
+
+    fun toggleSaveAlbum(detail: AlbumDetail) {
+        viewModelScope.launch {
+            val saved = container.libraryRepository.toggleSaveAlbum(
+                AlbumRef(detail.id, detail.title, detail.artistName, detail.providerId, detail.artworkUrl, detail.releaseYear)
+            )
+            _uiState.value = DetailUiState.Album(detail, saved)
+        }
+    }
+
+    fun moveTrackInLocalPlaylist(from: Int, to: Int) {
+        val id = activeLocalPlaylistId ?: return
+        val current = (_uiState.value as? DetailUiState.LocalPlaylist)?.tracks ?: return
+        if (from !in current.indices || to !in current.indices || from == to) return
+        val mutable = current.toMutableList()
+        val moved = mutable.removeAt(from)
+        mutable.add(to, moved)
+        viewModelScope.launch {
+            container.playlistRepository.reorderPlaylistTracks(id, mutable.map { it.compositeKey })
+        }
+    }
+
+    fun removeTrackFromLocalPlaylist(trackCompositeKey: String) {
+        val id = activeLocalPlaylistId ?: return
+        viewModelScope.launch {
+            container.playlistRepository.removeTrackFromPlaylist(id, trackCompositeKey)
+        }
+    }
+
+    fun renameLocalPlaylist(newName: String) {
+        val id = activeLocalPlaylistId ?: return
+        viewModelScope.launch {
+            container.playlistRepository.renamePlaylist(id, newName)
+            loadLocalPlaylist(id)
+        }
+    }
+
+    fun setLocalPlaylistCoverFromGallery(uri: Uri, onResult: (String) -> Unit) {
+        val id = activeLocalPlaylistId ?: return
+        viewModelScope.launch {
+            container.playlistCoverManager.saveGalleryCover(id, uri)
+                .onSuccess { savedUri ->
+                    container.playlistRepository.updatePlaylistArtwork(id, savedUri)
+                    loadLocalPlaylist(id)
+                    onResult("Playlist cover updated from gallery")
+                }
+                .onFailure { err ->
+                    onResult("Could not set cover: ${err.message}")
+                }
+        }
+    }
+
+    fun generateLocalPlaylistCollage(onResult: (String) -> Unit) {
+        val id = activeLocalPlaylistId ?: return
+        val tracks = (_uiState.value as? DetailUiState.LocalPlaylist)?.tracks ?: return
+        val urls = tracks.mapNotNull { it.artworkUrl }
+        if (urls.isEmpty()) {
+            onResult("Add tracks with album covers first")
+            return
+        }
+        viewModelScope.launch {
+            container.playlistCoverManager.generateFourCoverCollage(id, urls)
+                .onSuccess { collageUri ->
+                    container.playlistRepository.updatePlaylistArtwork(id, collageUri)
+                    loadLocalPlaylist(id)
+                    onResult("4-cover collage generated")
+                }
+                .onFailure { err ->
+                    onResult("Collage failed: ${err.message}")
+                }
+        }
+    }
+
+    fun resetLocalPlaylistCover(onResult: (String) -> Unit) {
+        val id = activeLocalPlaylistId ?: return
+        viewModelScope.launch {
+            container.playlistRepository.updatePlaylistArtwork(id, null)
+            loadLocalPlaylist(id)
+            onResult("Playlist cover reset")
+        }
+    }
+
+    suspend fun exportCurrentLocalPlaylist(): String? {
+        val id = activeLocalPlaylistId ?: return null
+        return container.playlistRepository.exportPlaylistJson(id)
+    }
+}
+
+class SettingsViewModel(private val container: AurenAppContainer) : ViewModel() {
+    val settings: StateFlow<AurenSettings> = container.settingsStore.settings
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), AurenSettings())
+
+    private val _statusMessage = MutableStateFlow<String?>(null)
+    val statusMessage: StateFlow<String?> = _statusMessage.asStateFlow()
+
+    val innerTubeDiagnostic: String
+        get() = container.innerTubeProvider.lastDiagnostic
+
+    fun clearMessage() { _statusMessage.value = null }
+
+    fun setAmoledBlack(enabled: Boolean) = viewModelScope.launch { container.settingsStore.setAmoledBlack(enabled) }
+    fun setCrimsonIntensity(value: Float) = viewModelScope.launch { container.settingsStore.setCrimsonIntensity(value) }
+    fun setDynamicArtworkColors(enabled: Boolean) = viewModelScope.launch { container.settingsStore.setDynamicArtworkColors(enabled) }
+    fun setReducedMotion(enabled: Boolean) = viewModelScope.launch { container.settingsStore.setReducedMotion(enabled) }
+    fun setPlayerArtworkStyle(style: com.auren.music.domain.model.PlayerArtworkStyle) =
+        viewModelScope.launch { container.settingsStore.setPlayerArtworkStyle(style) }
+    fun setAudioQuality(q: AudioQualityPreference) = viewModelScope.launch { container.settingsStore.setAudioQuality(q) }
+    fun setDownloadQuality(q: com.auren.music.domain.model.DownloadQualityPreference) =
+        viewModelScope.launch { container.settingsStore.setDownloadQuality(q) }
+    fun setGapless(enabled: Boolean) = viewModelScope.launch { container.settingsStore.setGaplessPlayback(enabled) }
+    fun setCrossfade(sec: Int) = viewModelScope.launch { container.settingsStore.setCrossfadeSeconds(sec) }
+    fun setVolumeNormalization(enabled: Boolean) =
+        viewModelScope.launch { container.settingsStore.setVolumeNormalization(enabled) }
+    fun setLyricsPrimary(source: LyricsSourceId) = viewModelScope.launch { container.settingsStore.setLyricsPrimarySource(source) }
+    fun setAutoScrollLyrics(enabled: Boolean) = viewModelScope.launch { container.settingsStore.setAutoScrollLyrics(enabled) }
+    fun setShowTranslation(enabled: Boolean) = viewModelScope.launch { container.settingsStore.setShowLyricsTranslation(enabled) }
+    fun setEqualizerEnabled(enabled: Boolean) = viewModelScope.launch {
+        container.settingsStore.setEqualizerEnabled(enabled)
+        com.auren.music.playback.EqualizerBridge.setEnabled(enabled)
+    }
+    fun setEqualizerPreset(preset: String) = viewModelScope.launch {
+        val bands = if (preset.equals(com.auren.music.playback.EqualizerBridge.CUSTOM_PRESET, ignoreCase = true)) {
+            settings.value.equalizerCustomBands
+        } else {
+            com.auren.music.playback.EqualizerBridge.presetBands(preset)
+        }
+        container.settingsStore.setEqualizerPreset(preset)
+        container.settingsStore.setEqualizerCustomBands(bands)
+        com.auren.music.playback.EqualizerBridge.setPreset(preset)
+    }
+    fun setEqualizerCustomBands(bands: List<Float>) = viewModelScope.launch {
+        val clamped = com.auren.music.playback.EqualizerBridge.clampBands(bands)
+        container.settingsStore.setEqualizerPreset(com.auren.music.playback.EqualizerBridge.CUSTOM_PRESET)
+        container.settingsStore.setEqualizerCustomBands(clamped)
+        com.auren.music.playback.EqualizerBridge.setCustomBands(clamped)
+    }
+    fun setWifiOnlyDownloads(enabled: Boolean) = viewModelScope.launch { container.settingsStore.setWifiOnlyDownloads(enabled) }
+    fun setDefaultLibrarySort(sort: com.auren.music.domain.model.LibrarySortOrder) =
+        viewModelScope.launch { container.settingsStore.setDefaultLibrarySort(sort) }
+
+    fun completeOnboarding() = viewModelScope.launch {
+        container.settingsStore.setOnboardingCompleted(true)
+    }
+
+    fun replayOnboarding() = viewModelScope.launch {
+        container.settingsStore.setOnboardingCompleted(false)
+    }
+
+    suspend fun resolveInitialOnboardingNeed(): Boolean {
+        val loaded = container.settingsStore.settings.firstOrNull() ?: return false
+        if (loaded.onboardingSentinelInitialized) return !loaded.onboardingCompleted
+        val hasExistingData = runCatching {
+            val libDao = container.database.libraryDao()
+            val plDao = container.database.playlistDao()
+            val hasHistory = libDao.getAllHistory().isNotEmpty()
+            val hasFavs = libDao.getAllFavorites().isNotEmpty()
+            val hasPlaylists = plDao.getAllPlaylists().isNotEmpty()
+            val hasSavedAlbums = libDao.getAllSavedAlbums().isNotEmpty()
+            val hasLastTint = loaded.lastDominantArgb != null
+            hasHistory || hasFavs || hasPlaylists || hasSavedAlbums || hasLastTint
+        }.getOrDefault(false)
+        container.settingsStore.markOnboardingInitialized(completed = hasExistingData)
+        return !hasExistingData
+    }
+
+    fun clearLyricsCache() = viewModelScope.launch {
+        container.lyricsEngine.clearCache()
+        _statusMessage.value = "Lyrics cache cleared"
+    }
+
+    fun clearPaletteCache() = viewModelScope.launch {
+        container.paletteExtractor.clearMemoryCache()
+        container.database.lyricsAndPaletteDao().clearPalettes()
+        _statusMessage.value = "Artwork palette cache cleared"
+    }
+
+    fun clearListeningHistory() = viewModelScope.launch {
+        container.libraryRepository.clearHistory()
+        _statusMessage.value = "Listening history cleared"
+    }
+
+    suspend fun exportBackupJson(): String = container.backupManager.exportBackupJson()
+
+    fun importBackupJson(json: String) = viewModelScope.launch {
+        container.backupManager.importBackupJson(json)
+            .onSuccess { msg -> _statusMessage.value = msg }
+            .onFailure { err -> _statusMessage.value = "Restore failed: ${err.message}" }
+    }
+}
+
+class AurenViewModelFactory(
+    private val container: AurenAppContainer,
+) : ViewModelProvider.Factory {
+    @Suppress("UNCHECKED_CAST")
+    override fun <T : ViewModel> create(modelClass: Class<T>): T = when {
+        modelClass.isAssignableFrom(HomeViewModel::class.java) -> HomeViewModel(container) as T
+        modelClass.isAssignableFrom(SearchViewModel::class.java) -> SearchViewModel(container) as T
+        modelClass.isAssignableFrom(LibraryViewModel::class.java) -> LibraryViewModel(container) as T
+        modelClass.isAssignableFrom(DetailViewModel::class.java) -> DetailViewModel(container) as T
+        modelClass.isAssignableFrom(SettingsViewModel::class.java) -> SettingsViewModel(container) as T
+        else -> error("Unknown ViewModel class: ${modelClass.name}")
+    }
+}

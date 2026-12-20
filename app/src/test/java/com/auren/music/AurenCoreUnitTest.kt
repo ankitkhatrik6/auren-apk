@@ -1,0 +1,192 @@
+package com.auren.music
+
+import com.auren.music.data.local.deduplicateTracks
+import com.auren.music.data.lyrics.LyricsParser
+import com.auren.music.data.provider.innertube.InnerTubeParser
+import com.auren.music.domain.model.LibraryFilters
+import com.auren.music.domain.model.LibrarySortOrder
+import com.auren.music.domain.model.ProviderId
+import com.auren.music.domain.model.RepeatMode
+import com.auren.music.domain.model.SmartPlaylistKind
+import com.auren.music.domain.model.Track
+import com.auren.music.playback.NotificationMetadataFormatter
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class AurenCoreUnitTest {
+
+    @Test
+    fun parseLrc_parsesTimestampsAndMultiTags() {
+        val raw = """
+            [00:10.50] First line
+            [00:25.00][01:02.25] Repeated chorus
+        """.trimIndent()
+
+        val lines = LyricsParser.parseLrc(raw)
+        assertEquals(3, lines.size)
+        assertEquals(10_500L, lines[0].timestampMs)
+        assertEquals("First line", lines[0].text)
+        assertEquals(25_000L, lines[1].timestampMs)
+        assertEquals("Repeated chorus", lines[1].text)
+        assertEquals(62_250L, lines[2].timestampMs)
+    }
+
+    @Test
+    fun findActiveLineIndex_tracksPlaybackPosition() {
+        val lines = LyricsParser.parseLrc(
+            """
+            [00:05.00] Line one
+            [00:15.00] Line two
+            [00:30.00] Line three
+            """.trimIndent()
+        )
+        assertEquals(-1, LyricsParser.findActiveLineIndex(lines, 1_000L))
+        assertEquals(0, LyricsParser.findActiveLineIndex(lines, 5_100L))
+        assertEquals(1, LyricsParser.findActiveLineIndex(lines, 20_000L))
+        assertEquals(2, LyricsParser.findActiveLineIndex(lines, 45_000L))
+    }
+
+    @Test
+    fun parseKrc_extractsWordTimingsAndText() {
+        val krc = "[1000,2000]<0,500,0>Hello <500,700,0>world"
+        val lines = LyricsParser.parseKrc(krc)
+        assertEquals(1, lines.size)
+        assertEquals("Hello world", lines[0].text)
+        assertEquals(2, lines[0].words.size)
+        assertEquals(1000L, lines[0].words[0].startMs)
+        assertEquals(2200L, lines[0].words[1].endMs)
+    }
+
+    @Test
+    fun parseTtml_extractsParagraphBeginTimes() {
+        val ttml = """<tt><body><div><p begin="00:01:02.500">Crimson sky</p></div></body></tt>"""
+        val lines = LyricsParser.parseTtml(ttml)
+        assertEquals(1, lines.size)
+        assertEquals(62_500L, lines[0].timestampMs)
+        assertEquals("Crimson sky", lines[0].text)
+    }
+
+    @Test
+    fun innerTubeParser_parsesDurationCorrectly() {
+        assertEquals(215_000L, InnerTubeParser.parseDurationMs("3:35"))
+        assertEquals(3_723_000L, InnerTubeParser.parseDurationMs("1:02:03"))
+        assertEquals(0L, InnerTubeParser.parseDurationMs(null))
+    }
+
+    @Test
+    fun deduplicateTracks_preservesDistinctProviders() {
+        val t1 = Track("abc", ProviderId.INNERTUBE, "abc", "Song", "Artist")
+        val t2 = Track("abc", ProviderId.INNERTUBE, "abc", "Song Dup", "Artist")
+        val t3 = Track("abc", ProviderId.LOCAL, "abc", "Song", "Artist", localUri = "content://1")
+        val deduped = listOf(t1, t2, t3).deduplicateTracks()
+        assertEquals(2, deduped.size)
+        assertTrue(deduped.any { it.providerId == ProviderId.INNERTUBE })
+        assertTrue(deduped.any { it.providerId == ProviderId.LOCAL })
+    }
+
+    @Test
+    fun notificationMetadataFormatter_prefersActiveLyricAndFallsBackToArtist() {
+        assertEquals(
+            "Falling through the crimson night",
+            NotificationMetadataFormatter.computeArtistLine("The Weeknd", "  Falling through the crimson night  "),
+        )
+        assertEquals(
+            "The Weeknd",
+            NotificationMetadataFormatter.computeArtistLine("The Weeknd", "   "),
+        )
+        assertEquals(
+            "Unknown artist",
+            NotificationMetadataFormatter.computeArtistLine(null, null),
+        )
+    }
+
+    @Test
+    fun notificationMetadataFormatter_computesPrevNextAvailability() {
+        assertEquals(false to false, NotificationMetadataFormatter.computeNavigationAvailability(0, -1, RepeatMode.OFF))
+        assertEquals(true to true, NotificationMetadataFormatter.computeNavigationAvailability(5, 0, RepeatMode.OFF))
+        assertEquals(true to false, NotificationMetadataFormatter.computeNavigationAvailability(5, 4, RepeatMode.OFF))
+        assertEquals(true to true, NotificationMetadataFormatter.computeNavigationAvailability(5, 4, RepeatMode.ALL))
+        assertEquals(true to true, NotificationMetadataFormatter.computeNavigationAvailability(1, 0, RepeatMode.ALL))
+    }
+
+    @Test
+    fun libraryFilters_filtersAndSortsTracksCorrectly() {
+        val a = Track("1", ProviderId.LOCAL, "1", "Zeta", "Bravo", durationMs = 120_000L)
+        val b = Track("2", ProviderId.LOCAL, "2", "Alpha", "Charlie", durationMs = 300_000L)
+        val c = Track("3", ProviderId.LOCAL, "3", "Beta", "Alpha", durationMs = 180_000L)
+        val list = listOf(a, b, c)
+
+        assertEquals(listOf("Alpha", "Beta", "Zeta"), LibraryFilters.filterAndSortTracks(list, "", LibrarySortOrder.TITLE_ASC).map { it.title })
+        assertEquals(listOf("Beta", "Zeta", "Alpha"), LibraryFilters.filterAndSortTracks(list, "", LibrarySortOrder.ARTIST_ASC).map { it.title })
+        assertEquals(listOf("Alpha", "Beta", "Zeta"), LibraryFilters.filterAndSortTracks(list, "", LibrarySortOrder.DURATION_DESC).map { it.title })
+        assertEquals(listOf("Zeta"), LibraryFilters.filterAndSortTracks(list, "bravo", LibrarySortOrder.DEFAULT).map { it.title })
+    }
+
+    @Test
+    fun libraryFilters_buildsSmartPlaylistsRankedByPlayCount() {
+        val t1 = Track("1", ProviderId.LOCAL, "1", "Track One", "A")
+        val t2 = Track("2", ProviderId.LOCAL, "2", "Track Two", "B")
+        val history = listOf(t1, t2, t2, t2)
+        val smart = LibraryFilters.buildSmartPlaylists(history, listOf(t1), listOf(t1, t2))
+        val mostPlayed = smart.first { it.kind == SmartPlaylistKind.MOST_PLAYED }
+        assertEquals("Track Two", mostPlayed.tracks.first().title)
+        assertTrue(smart.any { it.kind == SmartPlaylistKind.FAVORITES_MIX })
+        assertTrue(smart.any { it.kind == SmartPlaylistKind.OFFLINE_LOCAL })
+    }
+
+    @Test
+    fun historyTimelineGrouper_groupsChronologicalBucketsAccurately() {
+        val now = 1_766_200_000_000L // fixed anchor timestamp
+        val day = 86_400_000L
+        val t = Track("1", ProviderId.LOCAL, "1", "Echoes", "AUREN Artist")
+        val entries = listOf(
+            com.auren.music.domain.model.HistoryTimelineEntry(1L, t, now - 5 * 60_000L),
+            com.auren.music.domain.model.HistoryTimelineEntry(2L, t, now - day),
+            com.auren.music.domain.model.HistoryTimelineEntry(3L, t, now - 3 * day),
+            com.auren.music.domain.model.HistoryTimelineEntry(4L, t, now - 14 * day),
+        )
+        val sections = com.auren.music.domain.model.HistoryTimelineGrouper.group(entries, nowEpochMs = now)
+        val buckets = sections.map { it.bucket }
+        assertTrue(com.auren.music.domain.model.HistoryBucket.TODAY in buckets)
+        assertTrue(com.auren.music.domain.model.HistoryBucket.YESTERDAY in buckets)
+        assertTrue(com.auren.music.domain.model.HistoryBucket.EARLIER_THIS_WEEK in buckets)
+        assertTrue(com.auren.music.domain.model.HistoryBucket.PREVIOUS_DATES in buckets)
+        assertEquals("5m ago", com.auren.music.domain.model.HistoryTimelineGrouper.formatPlaybackTime(now - 5 * 60_000L, now))
+        assertEquals("Just now", com.auren.music.domain.model.HistoryTimelineGrouper.formatPlaybackTime(now - 10_000L, now))
+    }
+
+    @Test
+    fun artworkUrlNormalizer_upgradesSizesAndHttpsCleanly() {
+        val rawGoogle = "http://lh3.googleusercontent.com/abc123=w60-h60-l90-rj"
+        assertEquals(
+            "https://lh3.googleusercontent.com/abc123=w640-h640-l90-rj",
+            com.auren.music.domain.model.ArtworkUrlNormalizer.normalize(rawGoogle, 544),
+        )
+        val thumb220 = com.auren.music.domain.model.ArtworkUrlNormalizer.normalize(rawGoogle, 220)
+        val thumb240 = com.auren.music.domain.model.ArtworkUrlNormalizer.normalize(rawGoogle, 240)
+        val thumb360 = com.auren.music.domain.model.ArtworkUrlNormalizer.normalize(rawGoogle, 360)
+        assertEquals("https://lh3.googleusercontent.com/abc123=w320-h320-l90-rj", thumb220)
+        assertEquals(thumb220, thumb240)
+        assertEquals(thumb220, thumb360)
+        val rawYt = "//i.ytimg.com/vi/xyz/default.jpg"
+        assertEquals(
+            "https://i.ytimg.com/vi/xyz/hqdefault.jpg",
+            com.auren.music.domain.model.ArtworkUrlNormalizer.normalize(rawYt),
+        )
+        assertEquals(
+            "content://media/external/audio/albumart/42",
+            com.auren.music.domain.model.ArtworkUrlNormalizer.normalize("content://media/external/audio/albumart/42"),
+        )
+    }
+
+    @Test
+    fun equalizerBridge_clampsBandsAndFormatsDbReadout() {
+        val clamped = com.auren.music.playback.EqualizerBridge.clampBands(listOf(-2f, 0.5f, 3f))
+        assertEquals(listOf(-1f, 0.5f, 1f, 0f, 0f), clamped)
+        assertEquals("0 dB", com.auren.music.playback.EqualizerBridge.formatDb(0f))
+        assertEquals("+15 dB", com.auren.music.playback.EqualizerBridge.formatDb(1f))
+        assertEquals("-15 dB", com.auren.music.playback.EqualizerBridge.formatDb(-1f))
+        assertEquals(5, com.auren.music.playback.EqualizerBridge.presetBands("Bass Boost").size)
+    }
+}

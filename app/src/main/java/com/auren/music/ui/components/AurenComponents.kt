@@ -1,0 +1,1008 @@
+package com.auren.music.ui.components
+
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.PlaylistAdd
+import androidx.compose.material.icons.automirrored.filled.QueueMusic
+import androidx.compose.material.icons.filled.Album
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Favorite
+import androidx.compose.material.icons.filled.FavoriteBorder
+import androidx.compose.material.icons.filled.FolderOpen
+import androidx.compose.material.icons.filled.History
+import androidx.compose.material.icons.filled.Home
+import androidx.compose.material.icons.filled.LibraryMusic
+import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.filled.MusicNote
+import androidx.compose.material.icons.filled.Pause
+import androidx.compose.material.icons.filled.Person
+import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.QueueMusic
+import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Share
+import androidx.compose.material.icons.filled.WifiOff
+import androidx.compose.material.icons.outlined.History
+import androidx.compose.material.icons.outlined.Home
+import androidx.compose.material.icons.outlined.LibraryMusic
+import androidx.compose.material.icons.outlined.Search
+import androidx.compose.material.icons.rounded.Album
+import androidx.compose.material.icons.rounded.CreateNewFolder
+import androidx.compose.material.icons.rounded.FileUpload
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import coil.compose.AsyncImage
+import com.auren.music.R
+import com.auren.music.domain.model.PlaylistSummary
+import com.auren.music.domain.model.ProviderId
+import com.auren.music.domain.model.Track
+import com.auren.music.playback.PlayerUiState
+import com.auren.music.ui.theme.AurenEditorialType
+import com.auren.music.ui.theme.AurenMotion
+import com.auren.music.ui.theme.AurenTextMuted
+import com.auren.music.ui.theme.AurenTextPrimary
+import com.auren.music.ui.theme.AurenTextSecondary
+import com.auren.music.ui.theme.LocalAurenColors
+import com.auren.music.ui.theme.LocalReducedMotion
+import kotlinx.coroutines.flow.StateFlow
+
+/** Exact 4 primary navigation destinations required by the AUREN redesign. */
+enum class TopDestination(
+    val route: String,
+    val labelRes: Int,
+    val selectedIcon: ImageVector,
+    val unselectedIcon: ImageVector,
+) {
+    HOME("home", R.string.nav_home, Icons.Filled.Home, Icons.Outlined.Home),
+    SEARCH("search", R.string.nav_search, Icons.Filled.Search, Icons.Outlined.Search),
+    LIBRARY("library", R.string.nav_library, Icons.Filled.LibraryMusic, Icons.Outlined.LibraryMusic),
+    HISTORY("history", R.string.nav_history, Icons.Filled.History, Icons.Outlined.History),
+}
+
+fun formatDuration(ms: Long): String {
+    if (ms <= 0L) return "0:00"
+    val totalSec = ms / 1000L
+    val m = totalSec / 60L
+    val s = totalSec % 60L
+    return "%d:%02d".format(m, s)
+}
+
+/** Tactile press scale helper (100–150ms spring feel). */
+@Composable
+fun Modifier.aurenPressScale(
+    interactionSource: MutableInteractionSource,
+    pressedScale: Float = 0.96f,
+): Modifier {
+    val pressed by interactionSource.collectIsPressedAsState()
+    val scale by animateFloatAsState(
+        targetValue = if (pressed) pressedScale else 1f,
+        animationSpec = tween(AurenMotion.ButtonPressMs),
+        label = "press_scale",
+    )
+    return this.graphicsLayer {
+        scaleX = scale
+        scaleY = scale
+    }
+}
+
+private val AurenArtworkPlaceholderBrush = Brush.linearGradient(
+    colors = listOf(
+        Color(0xFF1F1F26),
+        Color(0xFF15151A),
+        Color(0xFF0F0F12),
+    )
+)
+
+/** Crisp album/artist/playlist artwork with canonical 2-tier WebP caching and zero-churn static OLED placeholder. */
+@Composable
+fun AurenArtwork(
+    url: String?,
+    contentDescription: String?,
+    modifier: Modifier = Modifier,
+    cornerRadius: Dp = 12.dp,
+    isCircular: Boolean = false,
+    targetSizePx: Int = com.auren.music.domain.model.ArtworkUrlNormalizer.THUMBNAIL_SIZE_PX,
+) {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val shape = if (isCircular) CircleShape else RoundedCornerShape(cornerRadius)
+    val canonicalSize = remember(targetSizePx) {
+        com.auren.music.domain.model.ArtworkUrlNormalizer.canonicalSize(targetSizePx)
+    }
+    val normalizedUrl = remember(url, canonicalSize) {
+        com.auren.music.domain.model.ArtworkUrlNormalizer.normalize(url, sizePx = canonicalSize)
+    }
+
+    val imageRequest = remember(normalizedUrl, canonicalSize, context) {
+        if (normalizedUrl.isNullOrBlank()) null
+        else coil.request.ImageRequest.Builder(context)
+            .data(normalizedUrl)
+            .size(canonicalSize)
+            .memoryCacheKey(normalizedUrl)
+            .diskCacheKey(normalizedUrl)
+            .allowHardware(true)
+            .memoryCachePolicy(coil.request.CachePolicy.ENABLED)
+            .diskCachePolicy(coil.request.CachePolicy.ENABLED)
+            .precision(coil.size.Precision.INEXACT)
+            .build()
+    }
+
+    Box(
+        modifier = modifier
+            .clip(shape)
+            .background(AurenArtworkPlaceholderBrush)
+            .border(0.5.dp, Color.White.copy(alpha = 0.08f), shape),
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(
+            imageVector = if (isCircular) Icons.Filled.Person else Icons.Rounded.Album,
+            contentDescription = null,
+            tint = Color.White.copy(alpha = 0.22f),
+            modifier = Modifier.fillMaxSize(0.42f),
+        )
+        if (imageRequest != null) {
+            AsyncImage(
+                model = imageRequest,
+                contentDescription = contentDescription,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.fillMaxSize(),
+            )
+        }
+    }
+}
+
+/** Subtle glass source badge. */
+@Composable
+fun ProviderTag(providerId: ProviderId, modifier: Modifier = Modifier) {
+    val extras = LocalAurenColors.current
+    val isLocal = providerId == ProviderId.LOCAL
+    val label = if (isLocal) "Local" else "InnerTube"
+    val tint = if (isLocal) extras.success else extras.adaptive.vibrant
+    Surface(
+        modifier = modifier,
+        color = tint.copy(alpha = 0.14f),
+        shape = RoundedCornerShape(6.dp),
+    ) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelSmall.copy(letterSpacing = 0.3.sp),
+            color = tint,
+            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+        )
+    }
+}
+
+/** Clean editorial track row with active artwork tint highlight. */
+@Composable
+fun TrackListRow(
+    track: Track,
+    onClick: () -> Unit,
+    onMoreClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    isPlayingNow: Boolean = false,
+    showProvider: Boolean = false,
+    leadingIndex: Int? = null,
+    trailingMeta: String? = null,
+) {
+    val extras = LocalAurenColors.current
+    val interactionSource = remember { MutableInteractionSource() }
+    val bgTint by animateColorAsState(
+        targetValue = if (isPlayingNow) extras.adaptive.vibrant.copy(alpha = 0.10f) else Color.Transparent,
+        animationSpec = tween(AurenMotion.NavTransitionMs),
+        label = "row_bg",
+    )
+
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .aurenPressScale(interactionSource, 0.985f)
+            .clip(RoundedCornerShape(14.dp))
+            .background(bgTint)
+            .clickable(
+                interactionSource = interactionSource,
+                indication = null,
+                onClick = onClick,
+            )
+            .padding(start = 12.dp, end = 4.dp, top = 8.dp, bottom = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        if (leadingIndex != null) {
+            Text(
+                text = leadingIndex.toString().padStart(2, '0'),
+                style = AurenEditorialType.tabularMeta,
+                color = if (isPlayingNow) extras.adaptive.vibrant else AurenTextMuted,
+                modifier = Modifier.width(26.dp),
+            )
+        }
+        AurenArtwork(
+            url = track.artworkUrl,
+            contentDescription = stringResource(R.string.cd_artwork),
+            cornerRadius = 10.dp,
+            targetSizePx = 220,
+            modifier = Modifier.size(50.dp),
+        )
+        Spacer(Modifier.width(13.dp))
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = track.title,
+                style = MaterialTheme.typography.titleMedium,
+                color = if (isPlayingNow) extras.adaptive.vibrant else AurenTextPrimary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Spacer(Modifier.height(2.dp))
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text(
+                    text = buildString {
+                        append(track.artist)
+                        if (!trailingMeta.isNullOrBlank()) {
+                            append("  •  ")
+                            append(trailingMeta)
+                        } else if (track.durationMs > 0L) {
+                            append("  •  ")
+                            append(formatDuration(track.durationMs))
+                        }
+                    },
+                    style = MaterialTheme.typography.bodySmall,
+                    color = AurenTextSecondary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f, fill = false),
+                )
+                if (showProvider && track.providerId == ProviderId.LOCAL) {
+                    ProviderTag(track.providerId)
+                }
+            }
+        }
+        IconButton(
+            onClick = onMoreClick,
+            modifier = Modifier.testTag("track_more_${track.externalId}"),
+        ) {
+            Icon(
+                imageVector = Icons.Filled.MoreVert,
+                contentDescription = stringResource(R.string.cd_more_options),
+                tint = AurenTextSecondary,
+                modifier = Modifier.size(20.dp),
+            )
+        }
+    }
+}
+
+/**
+ * Persistent floating Liquid Glass bottom chrome:
+ * Mini-player docked above the 4-tab floating navigation pill.
+ */
+@Composable
+fun FloatingBottomChrome(
+    selectedDestination: TopDestination,
+    playerState: PlayerUiState,
+    positionMsFlow: StateFlow<Long>,
+    onSelectDestination: (TopDestination) -> Unit,
+    onOpenPlayer: () -> Unit,
+    onOpenQueue: () -> Unit,
+    onTogglePlayPause: () -> Unit,
+    onNext: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val extras = LocalAurenColors.current
+    Column(
+        modifier = modifier
+            .fillMaxWidth()
+            .windowInsetsPadding(WindowInsets.navigationBars)
+            .padding(horizontal = 14.dp, vertical = 10.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        // Floating Liquid Glass Mini-Player
+        val activeTrack = playerState.currentTrack
+        if (activeTrack != null) {
+            val interaction = remember { MutableInteractionSource() }
+            LiquidGlassSurface(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(64.dp)
+                    .aurenPressScale(interaction, 0.985f)
+                    .clickable(
+                        interactionSource = interaction,
+                        indication = null,
+                        onClick = onOpenPlayer,
+                    )
+                    .testTag("mini_player"),
+                shape = RoundedCornerShape(20.dp),
+                tintAlpha = 0.14f,
+                baseAlpha = 0.80f,
+                elevated = true,
+                blurRadius = 20.dp,
+            ) {
+                Box(modifier = Modifier.fillMaxSize()) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .padding(start = 10.dp, end = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        AurenArtwork(
+                            url = activeTrack.artworkUrl,
+                            contentDescription = stringResource(R.string.cd_artwork),
+                            cornerRadius = 12.dp,
+                            targetSizePx = 220,
+                            modifier = Modifier.size(44.dp),
+                        )
+                        Spacer(Modifier.width(12.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = activeTrack.title,
+                                style = MaterialTheme.typography.titleMedium.copy(fontSize = 14.sp),
+                                color = AurenTextPrimary,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            Text(
+                                text = playerState.streamNotice ?: activeTrack.artist,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = if (playerState.streamNotice != null) extras.warning else AurenTextSecondary,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                        if (playerState.isResolvingStream) {
+                            CircularProgressIndicator(
+                                modifier = Modifier
+                                    .padding(horizontal = 12.dp)
+                                    .size(20.dp),
+                                strokeWidth = 2.dp,
+                                color = extras.adaptive.vibrant,
+                            )
+                        } else {
+                            IconButton(
+                                onClick = onTogglePlayPause,
+                                modifier = Modifier.testTag("mini_play_pause"),
+                            ) {
+                                Icon(
+                                    imageVector = if (playerState.isPlaying) Icons.Filled.Pause else Icons.Filled.PlayArrow,
+                                    contentDescription = stringResource(
+                                        if (playerState.isPlaying) R.string.cd_pause else R.string.cd_play
+                                    ),
+                                    tint = AurenTextPrimary,
+                                    modifier = Modifier.size(24.dp),
+                                )
+                            }
+                        }
+                        IconButton(
+                            onClick = onOpenQueue,
+                            modifier = Modifier.testTag("mini_queue"),
+                        ) {
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Filled.QueueMusic,
+                                contentDescription = stringResource(R.string.cd_queue),
+                                tint = AurenTextSecondary,
+                                modifier = Modifier.size(21.dp),
+                            )
+                        }
+                    }
+
+                    // Isolated leaf progress hairline so ticks never recompose parent chrome
+                    MiniPlayerProgressBar(
+                        positionMsFlow = positionMsFlow,
+                        durationMs = playerState.durationMs,
+                        accentColor = extras.adaptive.vibrant,
+                        modifier = Modifier
+                            .align(Alignment.BottomStart)
+                            .padding(horizontal = 14.dp),
+                    )
+                }
+            }
+        }
+
+        // Exact 4-Tab Floating Liquid Glass Navigation Dock
+        LiquidGlassSurface(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(64.dp),
+            shape = RoundedCornerShape(32.dp),
+            tintAlpha = 0.09f,
+            baseAlpha = 0.80f,
+            blurRadius = 22.dp,
+            borderAlpha = 0.14f,
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(horizontal = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceEvenly,
+            ) {
+                TopDestination.entries.forEach { dest ->
+                    val selected = dest == selectedDestination
+                    val pillColor by animateColorAsState(
+                        targetValue = if (selected) extras.adaptive.vibrant.copy(alpha = 0.18f) else Color.Transparent,
+                        animationSpec = tween(AurenMotion.NavTransitionMs),
+                        label = "nav_pill",
+                    )
+                    val iconColor by animateColorAsState(
+                        targetValue = if (selected) extras.adaptive.vibrant else AurenTextSecondary,
+                        animationSpec = tween(AurenMotion.NavTransitionMs),
+                        label = "nav_icon",
+                    )
+                    val labelColor by animateColorAsState(
+                        targetValue = if (selected) AurenTextPrimary else AurenTextMuted,
+                        animationSpec = tween(AurenMotion.NavTransitionMs),
+                        label = "nav_label",
+                    )
+                    val scale by animateFloatAsState(
+                        targetValue = if (selected) 1.0f else 0.96f,
+                        animationSpec = spring(stiffness = 420f, dampingRatio = 0.72f),
+                        label = "nav_scale",
+                    )
+
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(50.dp)
+                            .graphicsLayer {
+                                scaleX = scale
+                                scaleY = scale
+                            }
+                            .clip(CircleShape)
+                            .background(pillColor)
+                            .clickable { onSelectDestination(dest) }
+                            .testTag("nav_${dest.route}"),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Column(
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.Center,
+                        ) {
+                            Icon(
+                                imageVector = if (selected) dest.selectedIcon else dest.unselectedIcon,
+                                contentDescription = stringResource(dest.labelRes),
+                                tint = iconColor,
+                                modifier = Modifier.size(21.dp),
+                            )
+                            Spacer(Modifier.height(2.dp))
+                            Text(
+                                text = stringResource(dest.labelRes),
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                                ),
+                                color = labelColor,
+                                maxLines = 1,
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun MiniPlayerProgressBar(
+    positionMsFlow: StateFlow<Long>,
+    durationMs: Long,
+    accentColor: Color,
+    modifier: Modifier = Modifier,
+) {
+    val positionMs by positionMsFlow.collectAsStateWithLifecycle()
+    val progress = if (durationMs > 0L) {
+        (positionMs.toFloat() / durationMs.toFloat()).coerceIn(0f, 1f)
+    } else 0f
+    Box(
+        modifier = modifier
+            .fillMaxWidth()
+            .height(2.dp)
+            .clip(CircleShape)
+            .background(Color.White.copy(alpha = 0.10f)),
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth(progress)
+                .height(2.dp)
+                .background(accentColor),
+        )
+    }
+}
+
+/** Smooth shimmer brush that respects reduced motion. */
+@Composable
+fun rememberAurenShimmerBrush(): Brush {
+    val reducedMotion = LocalReducedMotion.current
+    if (reducedMotion) {
+        return Brush.linearGradient(listOf(Color(0xFF17171B), Color(0xFF1D1D22)))
+    }
+    val transition = rememberInfiniteTransition(label = "auren_shimmer")
+    val shift by transition.animateFloat(
+        initialValue = 0f,
+        targetValue = 1f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(1250, easing = LinearEasing),
+            repeatMode = RepeatMode.Restart,
+        ),
+        label = "shimmer_shift",
+    )
+    val startX = shift * 700f - 220f
+    return Brush.linearGradient(
+        colors = listOf(Color(0xFF151519), Color(0xFF232329), Color(0xFF151519)),
+        start = androidx.compose.ui.geometry.Offset(startX, 0f),
+        end = androidx.compose.ui.geometry.Offset(startX + 260f, 140f),
+    )
+}
+
+@Composable
+fun SkeletonTrackList(count: Int = 6, modifier: Modifier = Modifier) {
+    val brush = rememberAurenShimmerBrush()
+    Column(
+        modifier = modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        repeat(count) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Box(
+                    Modifier
+                        .size(50.dp)
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(brush)
+                )
+                Spacer(Modifier.width(12.dp))
+                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(7.dp)) {
+                    Box(
+                        Modifier
+                            .fillMaxWidth(0.62f)
+                            .height(13.dp)
+                            .clip(CircleShape)
+                            .background(brush)
+                    )
+                    Box(
+                        Modifier
+                            .fillMaxWidth(0.40f)
+                            .height(10.dp)
+                            .clip(CircleShape)
+                            .background(brush)
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun SkeletonCardRow(count: Int = 3, modifier: Modifier = Modifier) {
+    val brush = rememberAurenShimmerBrush()
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp),
+        horizontalArrangement = Arrangement.spacedBy(14.dp),
+    ) {
+        repeat(count) {
+            Column(modifier = Modifier.width(142.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Box(
+                    Modifier
+                        .fillMaxWidth()
+                        .aspectRatio(1f)
+                        .clip(RoundedCornerShape(16.dp))
+                        .background(brush)
+                )
+                Box(
+                    Modifier
+                        .fillMaxWidth(0.75f)
+                        .height(12.dp)
+                        .clip(CircleShape)
+                        .background(brush)
+                )
+                Box(
+                    Modifier
+                        .fillMaxWidth(0.5f)
+                        .height(10.dp)
+                        .clip(CircleShape)
+                        .background(brush)
+                )
+            }
+        }
+    }
+}
+
+@Composable
+fun EmptyStatePanel(
+    icon: ImageVector,
+    title: String,
+    subtitle: String,
+    actionLabel: String? = null,
+    onAction: (() -> Unit)? = null,
+    modifier: Modifier = Modifier,
+) {
+    val extras = LocalAurenColors.current
+    Column(
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(horizontal = 28.dp, vertical = 40.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        LiquidGlassSurface(
+            modifier = Modifier.size(64.dp),
+            shape = CircleShape,
+            tintAlpha = 0.14f,
+            baseAlpha = 0.72f,
+            enableBlur = false,
+        ) {
+            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                Icon(icon, contentDescription = null, tint = extras.adaptive.vibrant, modifier = Modifier.size(28.dp))
+            }
+        }
+        Spacer(Modifier.height(16.dp))
+        Text(
+            title,
+            style = AurenEditorialType.serifSection,
+            color = AurenTextPrimary,
+            textAlign = TextAlign.Center,
+        )
+        Spacer(Modifier.height(8.dp))
+        Text(
+            subtitle,
+            style = MaterialTheme.typography.bodyMedium,
+            color = AurenTextSecondary,
+            textAlign = TextAlign.Center,
+        )
+        if (actionLabel != null && onAction != null) {
+            Spacer(Modifier.height(20.dp))
+            Button(
+                onClick = onAction,
+                shape = CircleShape,
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = AurenTextPrimary,
+                    contentColor = Color(0xFF0A0A0B),
+                ),
+                modifier = Modifier.height(48.dp),
+            ) {
+                Text(actionLabel, style = MaterialTheme.typography.labelLarge)
+            }
+        }
+    }
+}
+
+@Composable
+fun ErrorRetryBanner(
+    message: String,
+    onRetry: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val extras = LocalAurenColors.current
+    LiquidGlassSurface(
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp),
+        shape = RoundedCornerShape(18.dp),
+        tintAlpha = 0.08f,
+        baseAlpha = 0.78f,
+        enableBlur = false,
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Icon(Icons.Filled.WifiOff, contentDescription = null, tint = extras.warning, modifier = Modifier.size(20.dp))
+            Text(
+                message,
+                style = MaterialTheme.typography.bodySmall,
+                color = AurenTextSecondary,
+                modifier = Modifier.weight(1f),
+            )
+            IconButton(onClick = onRetry, modifier = Modifier.testTag("error_retry_button")) {
+                Icon(Icons.Filled.Refresh, contentDescription = "Retry", tint = AurenTextPrimary)
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun QuickAddSheet(
+    onDismiss: () -> Unit,
+    onCreatePlaylist: () -> Unit,
+    onScanLocal: () -> Unit,
+    onImportFile: () -> Unit,
+    onImportFolder: () -> Unit,
+    onImportPlaylistJson: () -> Unit,
+) {
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+        containerColor = Color(0xFF141418),
+        contentColor = AurenTextPrimary,
+        shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .windowInsetsPadding(WindowInsets.navigationBars)
+                .padding(bottom = 20.dp),
+        ) {
+            Text(
+                "Add to AUREN",
+                style = AurenEditorialType.serifSection,
+                modifier = Modifier.padding(horizontal = 24.dp, vertical = 8.dp),
+            )
+            Spacer(Modifier.height(4.dp))
+            SheetActionRow(Icons.AutoMirrored.Filled.PlaylistAdd, "Create playlist", "Build a custom mix") {
+                onDismiss(); onCreatePlaylist()
+            }
+            SheetActionRow(Icons.Filled.FolderOpen, "Scan device audio", "Index music stored locally") {
+                onDismiss(); onScanLocal()
+            }
+            SheetActionRow(Icons.Filled.MusicNote, "Import audio file", "Pick any local song file") {
+                onDismiss(); onImportFile()
+            }
+            SheetActionRow(Icons.Rounded.CreateNewFolder, "Import folder", "Add a music directory via SAF") {
+                onDismiss(); onImportFolder()
+            }
+            SheetActionRow(Icons.Rounded.FileUpload, "Import playlist JSON", "Restore a shared AUREN playlist") {
+                onDismiss(); onImportPlaylistJson()
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun TrackOptionsSheet(
+    track: Track,
+    isFavorite: Boolean,
+    onDismiss: () -> Unit,
+    onPlayNext: () -> Unit,
+    onAddToQueue: () -> Unit,
+    onToggleFavorite: () -> Unit,
+    onAddToPlaylist: () -> Unit,
+    onGoToArtist: (() -> Unit)?,
+    onGoToAlbum: (() -> Unit)?,
+    onShare: () -> Unit,
+) {
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+        containerColor = Color(0xFF141418),
+        contentColor = AurenTextPrimary,
+        shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .windowInsetsPadding(WindowInsets.navigationBars)
+                .padding(bottom = 18.dp),
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 20.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                AurenArtwork(track.artworkUrl, track.title, cornerRadius = 12.dp, modifier = Modifier.size(54.dp))
+                Spacer(Modifier.width(14.dp))
+                Column(Modifier.weight(1f)) {
+                    Text(track.title, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(track.artist, style = MaterialTheme.typography.bodySmall, color = AurenTextSecondary, maxLines = 1)
+                }
+                ProviderTag(track.providerId)
+            }
+            HorizontalDivider(color = Color.White.copy(alpha = 0.08f), modifier = Modifier.padding(vertical = 8.dp))
+            SheetActionRow(Icons.Filled.QueueMusic, "Play next", null) { onDismiss(); onPlayNext() }
+            SheetActionRow(Icons.AutoMirrored.Filled.QueueMusic, "Add to queue", null) { onDismiss(); onAddToQueue() }
+            SheetActionRow(
+                if (isFavorite) Icons.Filled.Favorite else Icons.Filled.FavoriteBorder,
+                if (isFavorite) "Remove from Liked Songs" else "Save to Liked Songs",
+                null,
+            ) { onDismiss(); onToggleFavorite() }
+            SheetActionRow(Icons.AutoMirrored.Filled.PlaylistAdd, "Add to playlist", null) { onDismiss(); onAddToPlaylist() }
+            if (onGoToArtist != null) {
+                SheetActionRow(Icons.Filled.Person, "Open artist", null) { onDismiss(); onGoToArtist() }
+            }
+            if (onGoToAlbum != null) {
+                SheetActionRow(Icons.Filled.Album, "Open album", null) { onDismiss(); onGoToAlbum() }
+            }
+            SheetActionRow(Icons.Filled.Share, "Share track", null) { onDismiss(); onShare() }
+        }
+    }
+}
+
+@Composable
+private fun SheetActionRow(
+    icon: ImageVector,
+    label: String,
+    subtitle: String?,
+    onClick: () -> Unit,
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onClick)
+            .padding(horizontal = 24.dp, vertical = 14.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(icon, contentDescription = null, tint = AurenTextPrimary, modifier = Modifier.size(21.dp))
+        Spacer(Modifier.width(18.dp))
+        Column {
+            Text(label, style = MaterialTheme.typography.titleMedium.copy(fontSize = 14.sp), color = AurenTextPrimary)
+            if (!subtitle.isNullOrBlank()) {
+                Text(subtitle, style = MaterialTheme.typography.bodySmall, color = AurenTextSecondary)
+            }
+        }
+    }
+}
+
+@Composable
+fun CreatePlaylistDialog(
+    title: String = "New playlist",
+    initialName: String = "",
+    onDismiss: () -> Unit,
+    onConfirm: (String) -> Unit,
+) {
+    var name by remember { mutableStateOf(initialName) }
+    val extras = LocalAurenColors.current
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = Color(0xFF17171B),
+        titleContentColor = AurenTextPrimary,
+        shape = RoundedCornerShape(24.dp),
+        title = { Text(title, style = AurenEditorialType.serifSection) },
+        text = {
+            OutlinedTextField(
+                value = name,
+                onValueChange = { name = it },
+                singleLine = true,
+                placeholder = { Text("Late night rotation", color = AurenTextMuted) },
+                colors = OutlinedTextFieldDefaults.colors(
+                    focusedBorderColor = extras.adaptive.vibrant,
+                    unfocusedBorderColor = Color.White.copy(alpha = 0.14f),
+                    focusedTextColor = AurenTextPrimary,
+                    unfocusedTextColor = AurenTextPrimary,
+                ),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("playlist_name_input"),
+            )
+        },
+        confirmButton = {
+            Button(
+                onClick = { if (name.isNotBlank()) onConfirm(name.trim()) },
+                shape = CircleShape,
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = AurenTextPrimary,
+                    contentColor = Color(0xFF0A0A0B),
+                ),
+                modifier = Modifier.testTag("playlist_dialog_confirm"),
+            ) {
+                Text("Save")
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text("Cancel", color = AurenTextSecondary) }
+        },
+    )
+}
+
+@Composable
+fun PlaylistPickerDialog(
+    playlists: List<PlaylistSummary>,
+    onDismiss: () -> Unit,
+    onPick: (Long) -> Unit,
+    onCreateNew: () -> Unit,
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = Color(0xFF17171B),
+        titleContentColor = AurenTextPrimary,
+        shape = RoundedCornerShape(24.dp),
+        title = { Text("Add to playlist", style = AurenEditorialType.serifSection) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (playlists.isEmpty()) {
+                    Text(
+                        "No playlists yet. Create your first one below.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = AurenTextSecondary,
+                    )
+                } else {
+                    playlists.forEach { pl ->
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(Color.White.copy(alpha = 0.04f))
+                                .clickable { pl.id.toLongOrNull()?.let(onPick) }
+                                .padding(horizontal = 12.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            AurenArtwork(pl.artworkUrl, pl.name, cornerRadius = 8.dp, modifier = Modifier.size(40.dp))
+                            Spacer(Modifier.width(12.dp))
+                            Column(Modifier.weight(1f)) {
+                                Text(pl.name, style = MaterialTheme.typography.titleMedium, maxLines = 1)
+                                Text(
+                                    "${pl.trackCount} tracks",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = AurenTextSecondary,
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = { onDismiss(); onCreateNew() }) {
+                Text("New playlist", color = LocalAurenColors.current.adaptive.vibrant)
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text("Close", color = AurenTextSecondary) }
+        },
+    )
+}

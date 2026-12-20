@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="auren_background">#100D10</color>
+    <color name="auren_surface">#171216</color>
+    <color name="auren_crimson">#8E294A</color>
+    <color name="auren_burgundy">#52172F</color>
+    <color name="auren_bright_crimson">#C74362</color>
+    <color name="auren_rose">#E8A6B6</color>
+</resources>

@@ -1,0 +1,1222 @@
+package com.auren.music.ui.screens
+
+import android.content.Intent
+import android.provider.Settings
+import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.QueueMusic
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.DeleteSweep
+import androidx.compose.material.icons.filled.DragHandle
+import androidx.compose.material.icons.filled.Favorite
+import androidx.compose.material.icons.filled.FavoriteBorder
+import androidx.compose.material.icons.filled.FormatSize
+import androidx.compose.material.icons.filled.GraphicEq
+import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.filled.Lyrics
+import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.filled.Pause
+import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Repeat
+import androidx.compose.material.icons.filled.RepeatOne
+import androidx.compose.material.icons.filled.Save
+import androidx.compose.material.icons.filled.Shuffle
+import androidx.compose.material.icons.filled.SkipNext
+import androidx.compose.material.icons.filled.SkipPrevious
+import androidx.compose.material.icons.filled.SpeakerGroup
+import androidx.compose.material.icons.filled.WarningAmber
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.auren.music.R
+import com.auren.music.data.lyrics.LyricsParser
+import com.auren.music.domain.model.PlayerArtworkStyle
+import com.auren.music.domain.model.RepeatMode as AurenRepeatMode
+import com.auren.music.domain.model.Track
+import com.auren.music.playback.PlayerUiState
+import com.auren.music.ui.components.AurenArtwork
+import com.auren.music.ui.components.GlassControlPill
+import com.auren.music.ui.components.LiquidGlassSurface
+import com.auren.music.ui.components.PlayerEqualizerSheet
+import com.auren.music.ui.components.WaveProgressSlider
+import com.auren.music.ui.components.aurenPressScale
+import com.auren.music.ui.components.formatDuration
+import com.auren.music.ui.theme.AurenEditorialType
+import com.auren.music.ui.theme.AurenMotion
+import com.auren.music.ui.theme.AurenTextMuted
+import com.auren.music.ui.theme.AurenTextPrimary
+import com.auren.music.ui.theme.AurenTextSecondary
+import com.auren.music.ui.theme.LocalAurenColors
+import com.auren.music.ui.theme.LocalReducedMotion
+import kotlinx.coroutines.flow.StateFlow
+import kotlin.math.abs
+import kotlin.math.roundToInt
+
+private enum class PlayerViewMode { ARTWORK, LYRICS, QUEUE }
+
+@Composable
+fun PlayerScreen(
+    state: PlayerUiState,
+    positionMsFlow: StateFlow<Long>,
+    isFavorite: Boolean,
+    dynamicColorsEnabled: Boolean,
+    autoScrollLyrics: Boolean,
+    equalizerEnabled: Boolean,
+    equalizerPreset: String,
+    equalizerCustomBands: List<Float> = listOf(0f, 0f, 0f, 0f, 0f),
+    artworkStyle: PlayerArtworkStyle = PlayerArtworkStyle.FULL,
+    startInQueue: Boolean = false,
+    onSetEqualizerEnabled: (Boolean) -> Unit,
+    onSetEqualizerPreset: (String) -> Unit,
+    onSetEqualizerCustomBands: (List<Float>) -> Unit = {},
+    onDismiss: () -> Unit,
+    onTogglePlayPause: () -> Unit,
+    onNext: () -> Unit,
+    onPrevious: () -> Unit,
+    onSeek: (Long) -> Unit,
+    onToggleShuffle: () -> Unit,
+    onCycleRepeat: () -> Unit,
+    onToggleFavorite: () -> Unit,
+    onOpenOptions: (Track) -> Unit,
+    onRefreshLyrics: () -> Unit,
+    onRetryStream: () -> Unit,
+    onJumpQueue: (Int) -> Unit,
+    onMoveQueueItem: (Int, Int) -> Unit,
+    onRemoveQueueItem: (Int) -> Unit,
+    onClearQueue: () -> Unit,
+    onSaveQueueAsPlaylist: () -> Unit,
+    onOpenArtist: ((Track) -> Unit)? = null,
+    modifier: Modifier = Modifier,
+) {
+    BackHandler(onBack = onDismiss)
+    val context = LocalContext.current
+    val extras = LocalAurenColors.current
+    val reducedMotion = LocalReducedMotion.current
+    val track = state.currentTrack ?: return
+
+    var mode by remember(startInQueue) {
+        mutableStateOf(if (startInQueue) PlayerViewMode.QUEUE else PlayerViewMode.ARTWORK)
+    }
+    var showEqSheet by remember { mutableStateOf(false) }
+    var dragOffsetY by remember { mutableFloatStateOf(0f) }
+
+    val colorAnimDur = if (reducedMotion) 120 else AurenMotion.ColorTransitionMs
+    val accentColor by animateColorAsState(
+        targetValue = if (dynamicColorsEnabled) extras.adaptive.vibrant else extras.adaptive.dominant,
+        animationSpec = tween(colorAnimDur),
+        label = "player_accent",
+    )
+    val glowColor by animateColorAsState(
+        targetValue = if (dynamicColorsEnabled) extras.adaptive.dominant else Color(0xFF28282E),
+        animationSpec = tween(colorAnimDur),
+        label = "player_glow",
+    )
+    val compColor by animateColorAsState(
+        targetValue = if (dynamicColorsEnabled) extras.adaptive.complementary else Color(0xFF1F1F26),
+        animationSpec = tween(colorAnimDur),
+        label = "player_comp",
+    )
+
+    val ambientBrush = Brush.verticalGradient(
+        colors = listOf(
+            glowColor.copy(alpha = 0.42f),
+            compColor.copy(alpha = 0.16f),
+            Color(0xFF0A0A0D),
+            Color(0xFF060607),
+        )
+    )
+
+    Box(
+        modifier = modifier
+            .fillMaxSize()
+            .offset { IntOffset(0, dragOffsetY.roundToInt().coerceAtLeast(0)) }
+            .background(Color(0xFF060607))
+            .background(ambientBrush)
+            .pointerInput(mode) {
+                if (mode == PlayerViewMode.ARTWORK) {
+                    detectVerticalDragGestures(
+                        onDragEnd = {
+                            if (dragOffsetY > 190f) onDismiss()
+                            dragOffsetY = 0f
+                        },
+                        onDragCancel = { dragOffsetY = 0f },
+                        onVerticalDrag = { _, delta ->
+                            if (delta > 0f || dragOffsetY > 0f) {
+                                dragOffsetY = (dragOffsetY + delta).coerceAtLeast(0f)
+                            }
+                        },
+                    )
+                }
+            }
+            .windowInsetsPadding(WindowInsets.statusBars)
+            .windowInsetsPadding(WindowInsets.navigationBars)
+            .testTag("full_player_screen"),
+    ) {
+        Column(modifier = Modifier.fillMaxSize()) {
+            // Refined translucent top chrome
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                IconButton(
+                    onClick = onDismiss,
+                    modifier = Modifier.testTag("player_collapse_button"),
+                ) {
+                    GlassControlPill(modifier = Modifier.size(38.dp)) {
+                        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                            Icon(
+                                Icons.Filled.KeyboardArrowDown,
+                                contentDescription = stringResource(R.string.cd_back),
+                                tint = AurenTextPrimary,
+                                modifier = Modifier.size(22.dp),
+                            )
+                        }
+                    }
+                }
+                Column(
+                    modifier = Modifier
+                        .weight(1f)
+                        .padding(horizontal = 10.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
+                    Text(
+                        text = when (mode) {
+                            PlayerViewMode.ARTWORK -> "NOW PLAYING"
+                            PlayerViewMode.LYRICS -> "LYRICS"
+                            PlayerViewMode.QUEUE -> "UP NEXT"
+                        },
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            letterSpacing = 1.6.sp,
+                            fontWeight = FontWeight.SemiBold,
+                        ),
+                        color = accentColor.copy(alpha = 0.88f),
+                    )
+                    Spacer(Modifier.height(2.dp))
+                    Text(
+                        text = track.title,
+                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Medium),
+                        color = AurenTextPrimary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+                IconButton(
+                    onClick = { onOpenOptions(track) },
+                    modifier = Modifier.testTag("player_more_button"),
+                ) {
+                    GlassControlPill(modifier = Modifier.size(38.dp)) {
+                        Icon(
+                            Icons.Filled.MoreVert,
+                            contentDescription = stringResource(R.string.cd_more_options),
+                            tint = AurenTextPrimary,
+                            modifier = Modifier.size(19.dp),
+                        )
+                    }
+                }
+            }
+
+            // Stream availability notice if remote track needs attention
+            if (state.streamNotice != null) {
+                LiquidGlassSurface(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 20.dp, vertical = 4.dp),
+                    shape = RoundedCornerShape(16.dp),
+                    tintAlpha = 0.08f,
+                    baseAlpha = 0.80f,
+                    enableBlur = false,
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        Icon(Icons.Filled.WarningAmber, null, tint = extras.warning, modifier = Modifier.size(18.dp))
+                        Text(
+                            state.streamNotice,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = AurenTextSecondary,
+                            modifier = Modifier.weight(1f),
+                        )
+                        TextButton(onClick = onRetryStream) {
+                            Text("Retry", color = accentColor, style = MaterialTheme.typography.labelLarge)
+                        }
+                    }
+                }
+            }
+
+            // Center dynamic stage: Artwork / Lyrics / Queue
+            Box(
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxWidth(),
+            ) {
+                AnimatedContent(
+                    targetState = mode,
+                    transitionSpec = {
+                        fadeIn(tween(AurenMotion.NavTransitionMs)) togetherWith
+                            fadeOut(tween(AurenMotion.ButtonPressMs))
+                    },
+                    label = "player_mode",
+                ) { activeMode ->
+                    when (activeMode) {
+                        PlayerViewMode.ARTWORK -> {
+                            ArtworkPlayerBody(
+                                state = state,
+                                track = track,
+                                positionMsFlow = positionMsFlow,
+                                accentColor = accentColor,
+                                artworkStyle = artworkStyle,
+                                onJumpQueue = onJumpQueue,
+                                onOpenLyrics = { mode = PlayerViewMode.LYRICS },
+                            )
+                        }
+                        PlayerViewMode.LYRICS -> {
+                            AmbientLyricsBody(
+                                state = state,
+                                positionMsFlow = positionMsFlow,
+                                accentColor = accentColor,
+                                autoScroll = autoScrollLyrics,
+                                onSeek = onSeek,
+                                onRefresh = onRefreshLyrics,
+                            )
+                        }
+                        PlayerViewMode.QUEUE -> {
+                            DragDropQueueBody(
+                                state = state,
+                                accentColor = accentColor,
+                                onJump = onJumpQueue,
+                                onMove = onMoveQueueItem,
+                                onRemove = onRemoveQueueItem,
+                                onClear = onClearQueue,
+                                onSaveAsPlaylist = onSaveQueueAsPlaylist,
+                            )
+                        }
+                    }
+                }
+            }
+
+            // Bottom editorial metadata + seek + transport + glass action bar
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 24.dp)
+                    .padding(bottom = 14.dp),
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = track.title,
+                            style = AurenEditorialType.serifHeadline.copy(fontSize = 26.sp, lineHeight = 31.sp),
+                            color = AurenTextPrimary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        Spacer(Modifier.height(2.dp))
+                        Text(
+                            text = track.artist,
+                            style = MaterialTheme.typography.titleSmall,
+                            color = AurenTextSecondary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.clickable(enabled = onOpenArtist != null) {
+                                onOpenArtist?.invoke(track)
+                            },
+                        )
+                    }
+                    Spacer(Modifier.width(8.dp))
+                    IconButton(
+                        onClick = onToggleFavorite,
+                        modifier = Modifier.testTag("player_favorite_button"),
+                    ) {
+                        Icon(
+                            imageVector = if (isFavorite) Icons.Filled.Favorite else Icons.Filled.FavoriteBorder,
+                            contentDescription = stringResource(R.string.cd_favorite),
+                            tint = if (isFavorite) accentColor else AurenTextSecondary,
+                            modifier = Modifier.size(25.dp),
+                        )
+                    }
+                }
+
+                Spacer(Modifier.height(6.dp))
+
+                PlayerSeekSection(
+                    positionMsFlow = positionMsFlow,
+                    durationMs = state.durationMs,
+                    isPlaying = state.isPlaying,
+                    accentColor = accentColor,
+                    onSeek = onSeek,
+                )
+
+                Spacer(Modifier.height(6.dp))
+
+                // Primary transport controls
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    IconButton(
+                        onClick = onToggleShuffle,
+                        modifier = Modifier.testTag("player_shuffle_button"),
+                    ) {
+                        Icon(
+                            Icons.Filled.Shuffle,
+                            contentDescription = stringResource(R.string.cd_shuffle),
+                            tint = if (state.shuffleEnabled) accentColor else AurenTextMuted,
+                            modifier = Modifier.size(22.dp),
+                        )
+                    }
+                    IconButton(
+                        onClick = onPrevious,
+                        modifier = Modifier
+                            .size(56.dp)
+                            .testTag("player_prev_button"),
+                    ) {
+                        Icon(
+                            Icons.Filled.SkipPrevious,
+                            contentDescription = stringResource(R.string.cd_previous),
+                            tint = AurenTextPrimary,
+                            modifier = Modifier.size(34.dp),
+                        )
+                    }
+
+                    val playInteraction = remember { MutableInteractionSource() }
+                    Box(
+                        modifier = Modifier
+                            .size(74.dp)
+                            .aurenPressScale(playInteraction, 0.92f)
+                            .shadow(18.dp, CircleShape, ambientColor = accentColor.copy(alpha = 0.45f), spotColor = accentColor.copy(alpha = 0.45f))
+                            .clip(CircleShape)
+                            .background(AurenTextPrimary)
+                            .clickable(interactionSource = playInteraction, indication = null) {
+                                onTogglePlayPause()
+                            }
+                            .testTag("player_play_pause_button"),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        if (state.isResolvingStream) {
+                            CircularProgressIndicator(
+                                modifier = Modifier.size(28.dp),
+                                strokeWidth = 2.5.dp,
+                                color = Color(0xFF0A0A0B),
+                            )
+                        } else {
+                            Icon(
+                                imageVector = if (state.isPlaying) Icons.Filled.Pause else Icons.Filled.PlayArrow,
+                                contentDescription = stringResource(
+                                    if (state.isPlaying) R.string.cd_pause else R.string.cd_play
+                                ),
+                                tint = Color(0xFF0A0A0B),
+                                modifier = Modifier.size(36.dp),
+                            )
+                        }
+                    }
+
+                    IconButton(
+                        onClick = onNext,
+                        modifier = Modifier
+                            .size(56.dp)
+                            .testTag("player_next_button"),
+                    ) {
+                        Icon(
+                            Icons.Filled.SkipNext,
+                            contentDescription = stringResource(R.string.cd_next),
+                            tint = AurenTextPrimary,
+                            modifier = Modifier.size(34.dp),
+                        )
+                    }
+                    IconButton(
+                        onClick = onCycleRepeat,
+                        modifier = Modifier.testTag("player_repeat_button"),
+                    ) {
+                        val icon = if (state.repeatMode == AurenRepeatMode.ONE) {
+                            Icons.Filled.RepeatOne
+                        } else {
+                            Icons.Filled.Repeat
+                        }
+                        Icon(
+                            icon,
+                            contentDescription = stringResource(R.string.cd_repeat),
+                            tint = if (state.repeatMode != AurenRepeatMode.OFF) accentColor else AurenTextMuted,
+                            modifier = Modifier.size(22.dp),
+                        )
+                    }
+                }
+
+                Spacer(Modifier.height(14.dp))
+
+                // Translucent Liquid Glass secondary action strip
+                LiquidGlassSurface(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(52.dp),
+                    shape = CircleShape,
+                    tintAlpha = 0.08f,
+                    baseAlpha = 0.72f,
+                    blurRadius = 18.dp,
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxSize(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceEvenly,
+                    ) {
+                        IconButton(
+                            onClick = {
+                                mode = if (mode == PlayerViewMode.LYRICS) PlayerViewMode.ARTWORK else PlayerViewMode.LYRICS
+                            },
+                            modifier = Modifier.testTag("player_lyrics_toggle"),
+                        ) {
+                            Icon(
+                                Icons.Filled.Lyrics,
+                                contentDescription = stringResource(R.string.cd_lyrics),
+                                tint = if (mode == PlayerViewMode.LYRICS) accentColor else AurenTextSecondary,
+                                modifier = Modifier.size(21.dp),
+                            )
+                        }
+                        IconButton(
+                            onClick = {
+                                mode = if (mode == PlayerViewMode.QUEUE) PlayerViewMode.ARTWORK else PlayerViewMode.QUEUE
+                            },
+                            modifier = Modifier.testTag("player_queue_toggle"),
+                        ) {
+                            Icon(
+                                Icons.AutoMirrored.Filled.QueueMusic,
+                                contentDescription = stringResource(R.string.cd_queue),
+                                tint = if (mode == PlayerViewMode.QUEUE) accentColor else AurenTextSecondary,
+                                modifier = Modifier.size(21.dp),
+                            )
+                        }
+                        IconButton(
+                            onClick = { showEqSheet = true },
+                            modifier = Modifier.testTag("player_eq_button"),
+                        ) {
+                            Icon(
+                                Icons.Filled.GraphicEq,
+                                contentDescription = "Equalizer",
+                                tint = if (equalizerEnabled) accentColor else AurenTextSecondary,
+                                modifier = Modifier.size(21.dp),
+                            )
+                        }
+                        IconButton(
+                            onClick = {
+                                runCatching {
+                                    context.startActivity(Intent("com.android.settings.panel.action.VOLUME"))
+                                }.onFailure {
+                                    runCatching { context.startActivity(Intent(Settings.ACTION_SOUND_SETTINGS)) }
+                                }
+                            },
+                            modifier = Modifier.testTag("player_output_button"),
+                        ) {
+                            Icon(
+                                Icons.Filled.SpeakerGroup,
+                                contentDescription = stringResource(R.string.cd_audio_output),
+                                tint = AurenTextSecondary,
+                                modifier = Modifier.size(21.dp),
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    if (showEqSheet) {
+        PlayerEqualizerSheet(
+            equalizerEnabled = equalizerEnabled,
+            selectedPreset = equalizerPreset,
+            customBands = equalizerCustomBands,
+            accentColor = accentColor,
+            onToggleEnabled = onSetEqualizerEnabled,
+            onSelectPreset = onSetEqualizerPreset,
+            onChangeCustomBands = onSetEqualizerCustomBands,
+            onDismiss = { showEqSheet = false },
+        )
+    }
+}
+
+@Composable
+private fun ArtworkPlayerBody(
+    state: PlayerUiState,
+    track: Track,
+    positionMsFlow: StateFlow<Long>,
+    accentColor: Color,
+    artworkStyle: PlayerArtworkStyle,
+    onJumpQueue: (Int) -> Unit,
+    onOpenLyrics: () -> Unit,
+) {
+    val reducedMotion = LocalReducedMotion.current
+    val queue = state.queue
+    val hasPager = queue.size > 1 && state.currentIndex in queue.indices
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .padding(vertical = 8.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center,
+    ) {
+        val scale by animateFloatAsState(
+            targetValue = if (state.isPlaying) 1.0f else 0.93f,
+            animationSpec = spring(stiffness = 220f, dampingRatio = 0.78f),
+            label = "art_scale",
+        )
+
+        if (hasPager) {
+            val pagerState = rememberPagerState(
+                initialPage = state.currentIndex.coerceIn(0, queue.lastIndex),
+                pageCount = { queue.size },
+            )
+            // Keep pager synced when track changes externally (Prev/Next/Auto-advance)
+            LaunchedEffect(state.currentIndex) {
+                if (state.currentIndex in queue.indices && pagerState.currentPage != state.currentIndex) {
+                    pagerState.animateScrollToPage(state.currentIndex)
+                }
+            }
+            // Trigger real track skip when user swipes artwork horizontally
+            LaunchedEffect(pagerState.settledPage) {
+                if (pagerState.settledPage != state.currentIndex && pagerState.settledPage in queue.indices) {
+                    onJumpQueue(pagerState.settledPage)
+                }
+            }
+
+            HorizontalPager(
+                state = pagerState,
+                contentPadding = PaddingValues(horizontal = 36.dp),
+                pageSpacing = 18.dp,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(1f, fill = false),
+            ) { page ->
+                val pageOffset = abs((pagerState.currentPage - page) + pagerState.currentPageOffsetFraction).coerceIn(0f, 1f)
+                val itemTrack = queue[page].track
+                val isActive = page == pagerState.currentPage
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .aspectRatio(1f)
+                        .graphicsLayer {
+                            val s = (if (isActive) scale else 0.90f) * (1f - pageOffset * 0.08f)
+                            scaleX = s
+                            scaleY = s
+                            alpha = 1f - (pageOffset * 0.45f)
+                        },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    StyledArtworkFrame(
+                        url = itemTrack.artworkUrl,
+                        title = itemTrack.title,
+                        style = artworkStyle,
+                        isPlaying = isActive && state.isPlaying && !reducedMotion,
+                        accentColor = accentColor,
+                    )
+                }
+            }
+        } else {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 32.dp)
+                    .aspectRatio(1f)
+                    .graphicsLayer {
+                        scaleX = scale
+                        scaleY = scale
+                    },
+                contentAlignment = Alignment.Center,
+            ) {
+                StyledArtworkFrame(
+                    url = track.artworkUrl,
+                    title = track.title,
+                    style = artworkStyle,
+                    isPlaying = state.isPlaying && !reducedMotion,
+                    accentColor = accentColor,
+                )
+            }
+        }
+
+        Spacer(Modifier.height(16.dp))
+
+        ArtworkLyricPreview(
+            state = state,
+            positionMsFlow = positionMsFlow,
+            accentColor = accentColor,
+            onClick = onOpenLyrics,
+        )
+    }
+}
+
+@Composable
+private fun StyledArtworkFrame(
+    url: String?,
+    title: String,
+    style: PlayerArtworkStyle,
+    isPlaying: Boolean,
+    accentColor: Color,
+) {
+    val vinylSpin = if (style == PlayerArtworkStyle.VINYL && isPlaying) {
+        val transition = rememberInfiniteTransition(label = "vinyl_spin")
+        val deg by transition.animateFloat(
+            initialValue = 0f,
+            targetValue = 360f,
+            animationSpec = infiniteRepeatable(tween(24_000, easing = LinearEasing), RepeatMode.Restart),
+            label = "vinyl_deg",
+        )
+        deg
+    } else 0f
+
+    when (style) {
+        PlayerArtworkStyle.VINYL -> {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize(0.92f)
+                    .graphicsLayer { rotationZ = vinylSpin }
+                    .shadow(24.dp, CircleShape, ambientColor = accentColor.copy(alpha = 0.3f))
+                    .clip(CircleShape)
+                    .background(Color(0xFF101014))
+                    .border(2.dp, Color.White.copy(alpha = 0.12f), CircleShape),
+                contentAlignment = Alignment.Center,
+            ) {
+                AurenArtwork(
+                    url = url,
+                    contentDescription = title,
+                    isCircular = true,
+                    targetSizePx = 720,
+                    modifier = Modifier.fillMaxSize(0.76f),
+                )
+                Box(
+                    modifier = Modifier
+                        .size(22.dp)
+                        .clip(CircleShape)
+                        .background(Color(0xFF0A0A0D))
+                        .border(1.5.dp, Color.White.copy(alpha = 0.28f), CircleShape)
+                )
+            }
+        }
+        PlayerArtworkStyle.FRAMED -> {
+            LiquidGlassSurface(
+                modifier = Modifier.fillMaxSize(),
+                shape = RoundedCornerShape(28.dp),
+                tintAlpha = 0.10f,
+                baseAlpha = 0.65f,
+                enableBlur = false,
+            ) {
+                AurenArtwork(
+                    url = url,
+                    contentDescription = title,
+                    cornerRadius = 20.dp,
+                    targetSizePx = 720,
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(12.dp),
+                )
+            }
+        }
+        PlayerArtworkStyle.FULL -> {
+            AurenArtwork(
+                url = url,
+                contentDescription = title,
+                cornerRadius = 24.dp,
+                targetSizePx = 720,
+                modifier = Modifier
+                    .fillMaxSize()
+                    .shadow(26.dp, RoundedCornerShape(24.dp), ambientColor = accentColor.copy(alpha = 0.32f)),
+            )
+        }
+    }
+}
+
+@Composable
+private fun ArtworkLyricPreview(
+    state: PlayerUiState,
+    positionMsFlow: StateFlow<Long>,
+    accentColor: Color,
+    onClick: () -> Unit,
+) {
+    val positionMs by positionMsFlow.collectAsStateWithLifecycle()
+    val doc = state.lyrics
+    val lineText = if (doc != null && doc.isSynced && doc.lines.isNotEmpty()) {
+        val idx = LyricsParser.findActiveLineIndex(doc.lines, positionMs)
+        doc.lines.getOrNull(idx)?.text
+    } else null
+
+    if (!lineText.isNullOrBlank()) {
+        Text(
+            text = lineText,
+            style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium),
+            color = accentColor.copy(alpha = 0.90f),
+            textAlign = TextAlign.Center,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 32.dp)
+                .clickable(onClick = onClick),
+        )
+    } else {
+        Spacer(Modifier.height(18.dp))
+    }
+}
+
+@Composable
+private fun PlayerSeekSection(
+    positionMsFlow: StateFlow<Long>,
+    durationMs: Long,
+    isPlaying: Boolean,
+    accentColor: Color,
+    onSeek: (Long) -> Unit,
+) {
+    val positionMs by positionMsFlow.collectAsStateWithLifecycle()
+    val dur = durationMs.coerceAtLeast(0L)
+    var scrubbing by remember { mutableStateOf(false) }
+    var scrubFrac by remember { mutableFloatStateOf(0f) }
+
+    val progress = if (scrubbing) {
+        scrubFrac
+    } else if (dur > 0L) {
+        (positionMs.toFloat() / dur.toFloat()).coerceIn(0f, 1f)
+    } else 0f
+
+    val displayedPos = if (scrubbing && dur > 0L) {
+        (scrubFrac * dur).toLong()
+    } else positionMs
+
+    Column(modifier = Modifier.fillMaxWidth()) {
+        WaveProgressSlider(
+            value = progress,
+            isPlaying = isPlaying,
+            activeColor = accentColor,
+            highlightColor = Color.White,
+            inactiveColor = Color.White.copy(alpha = 0.16f),
+            onValueChange = { f ->
+                scrubbing = true
+                scrubFrac = f
+            },
+            onValueChangeFinished = { f ->
+                scrubbing = false
+                if (dur > 0L) onSeek((f * dur).toLong())
+            },
+            modifier = Modifier.testTag("player_seek_slider"),
+        )
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 12.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+            Text(formatDuration(displayedPos), style = AurenEditorialType.tabularMeta, color = AurenTextSecondary)
+            Text(formatDuration(dur), style = AurenEditorialType.tabularMeta, color = AurenTextMuted)
+        }
+    }
+}
+
+@Composable
+private fun AmbientLyricsBody(
+    state: PlayerUiState,
+    positionMsFlow: StateFlow<Long>,
+    accentColor: Color,
+    autoScroll: Boolean,
+    onSeek: (Long) -> Unit,
+    onRefresh: () -> Unit,
+) {
+    val positionMs by positionMsFlow.collectAsStateWithLifecycle()
+    val listState = rememberLazyListState()
+    val reducedMotion = LocalReducedMotion.current
+    val doc = state.lyrics
+    var fontSizeTier by remember { mutableIntStateOf(1) } // 0 = S, 1 = M, 2 = L
+    val baseSp = when (fontSizeTier) {
+        0 -> 19.sp
+        2 -> 28.sp
+        else -> 23.sp
+    }
+
+    val pulseAlpha = if (state.isPlaying && !reducedMotion) {
+        val t = rememberInfiniteTransition(label = "lyric_glow")
+        val a by t.animateFloat(
+            initialValue = 0.10f,
+            targetValue = 0.22f,
+            animationSpec = infiniteRepeatable(tween(2600), RepeatMode.Reverse),
+            label = "glow_a",
+        )
+        a
+    } else 0.12f
+
+    Box(modifier = Modifier.fillMaxSize()) {
+        // Ambient halo behind active lyric line
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(
+                    Brush.radialGradient(
+                        colors = listOf(accentColor.copy(alpha = pulseAlpha), Color.Transparent),
+                        radius = 520f,
+                    )
+                )
+        )
+
+        when {
+            state.isLoadingLyrics -> {
+                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                    CircularProgressIndicator(color = accentColor, strokeWidth = 2.dp)
+                }
+            }
+            doc == null || (doc.lines.isEmpty() && doc.plainText.isNullOrBlank()) -> {
+                Column(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(32.dp),
+                    verticalArrangement = Arrangement.Center,
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
+                    Icon(Icons.Filled.Lyrics, null, tint = AurenTextMuted, modifier = Modifier.size(40.dp))
+                    Spacer(Modifier.height(14.dp))
+                    Text("No lyrics available", style = AurenEditorialType.serifSection, color = AurenTextPrimary)
+                    Spacer(Modifier.height(6.dp))
+                    Text(
+                        state.lyricsError ?: "We couldn't find synchronized lyrics for this track.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = AurenTextSecondary,
+                        textAlign = TextAlign.Center,
+                    )
+                    Spacer(Modifier.height(18.dp))
+                    GlassControlPill(
+                        modifier = Modifier
+                            .height(48.dp)
+                            .clickable(onClick = onRefresh),
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 18.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            Icon(Icons.Filled.Refresh, null, tint = AurenTextPrimary, modifier = Modifier.size(16.dp))
+                            Text("Retry lyrics", style = MaterialTheme.typography.labelLarge, color = AurenTextPrimary)
+                        }
+                    }
+                }
+            }
+            doc.isSynced && doc.lines.isNotEmpty() -> {
+                val activeIdx = LyricsParser.findActiveLineIndex(doc.lines, positionMs)
+                LaunchedEffect(activeIdx, autoScroll) {
+                    if (autoScroll && activeIdx >= 0) {
+                        listState.animateScrollToItem((activeIdx - 2).coerceAtLeast(0))
+                    }
+                }
+
+                LazyColumn(
+                    state = listState,
+                    contentPadding = PaddingValues(horizontal = 26.dp, vertical = 60.dp),
+                    verticalArrangement = Arrangement.spacedBy(18.dp),
+                    modifier = Modifier.fillMaxSize(),
+                ) {
+                    itemsIndexed(doc.lines) { idx, line ->
+                        val isActive = idx == activeIdx
+                        val dist = abs(idx - activeIdx)
+                        val alpha = when {
+                            isActive -> 1f
+                            dist == 1 -> 0.56f
+                            dist == 2 -> 0.34f
+                            else -> 0.20f
+                        }
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(12.dp))
+                                .clickable { onSeek(line.timestampMs) }
+                                .padding(vertical = 4.dp),
+                        ) {
+                            Text(
+                                text = line.text,
+                                style = MaterialTheme.typography.headlineSmall.copy(
+                                    fontSize = if (isActive) baseSp * 1.12f else baseSp,
+                                    lineHeight = (if (isActive) baseSp * 1.12f else baseSp) * 1.28f,
+                                    fontWeight = if (isActive) FontWeight.Bold else FontWeight.Medium,
+                                ),
+                                color = (if (isActive) AurenTextPrimary else AurenTextSecondary).copy(alpha = alpha),
+                            )
+                            if (isActive) {
+                                Spacer(Modifier.height(4.dp))
+                                Text(
+                                    text = formatDuration(line.timestampMs),
+                                    style = AurenEditorialType.tabularMeta,
+                                    color = accentColor,
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+            else -> {
+                LazyColumn(
+                    contentPadding = PaddingValues(horizontal = 28.dp, vertical = 48.dp),
+                    modifier = Modifier.fillMaxSize(),
+                ) {
+                    item {
+                        Text(
+                            text = doc.plainText ?: "",
+                            style = MaterialTheme.typography.bodyLarge.copy(
+                                fontSize = baseSp * 0.85f,
+                                lineHeight = baseSp * 1.25f,
+                            ),
+                            color = AurenTextPrimary.copy(alpha = 0.88f),
+                        )
+                    }
+                }
+            }
+        }
+
+        // Subtle font-size toggle pill at top-right of lyrics stage
+        IconButton(
+            onClick = { fontSizeTier = (fontSizeTier + 1) % 3 },
+            modifier = Modifier
+                .align(Alignment.TopEnd)
+                .padding(12.dp)
+                .testTag("lyrics_font_size_toggle"),
+        ) {
+            GlassControlPill(modifier = Modifier.size(38.dp)) {
+                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                    Icon(Icons.Filled.FormatSize, "Cycle lyrics font size", tint = AurenTextPrimary, modifier = Modifier.size(18.dp))
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun DragDropQueueBody(
+    state: PlayerUiState,
+    accentColor: Color,
+    onJump: (Int) -> Unit,
+    onMove: (Int, Int) -> Unit,
+    onRemove: (Int) -> Unit,
+    onClear: () -> Unit,
+    onSaveAsPlaylist: () -> Unit,
+) {
+    val density = LocalDensity.current
+    val rowHeightPx = with(density) { 64.dp.toPx() }
+    var draggingIndex by remember { mutableStateOf<Int?>(null) }
+    var dragDeltaY by remember { mutableFloatStateOf(0f) }
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .padding(horizontal = 20.dp),
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+            Text(
+                "${state.queue.size} in queue",
+                style = MaterialTheme.typography.titleSmall,
+                color = AurenTextSecondary,
+            )
+            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                IconButton(onClick = onSaveAsPlaylist, modifier = Modifier.testTag("queue_save_button")) {
+                    Icon(Icons.Filled.Save, "Save queue as playlist", tint = AurenTextSecondary, modifier = Modifier.size(20.dp))
+                }
+                IconButton(onClick = onClear, modifier = Modifier.testTag("queue_clear_button")) {
+                    Icon(Icons.Filled.DeleteSweep, "Clear queue", tint = AurenTextSecondary, modifier = Modifier.size(20.dp))
+                }
+            }
+        }
+
+        if (state.queue.isEmpty()) {
+            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                Text("Your queue is empty.", style = MaterialTheme.typography.bodyMedium, color = AurenTextSecondary)
+            }
+        } else {
+            LazyColumn(
+                contentPadding = PaddingValues(bottom = 16.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+                modifier = Modifier.fillMaxSize(),
+            ) {
+                itemsIndexed(state.queue, key = { _, item -> item.queueId }) { idx, qItem ->
+                    val isCurrent = idx == state.currentIndex
+                    val isDragging = draggingIndex == idx
+                    val elevation by animateDpAsState(if (isDragging) 10.dp else 0.dp, label = "q_elev")
+
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(64.dp)
+                            .graphicsLayer {
+                                if (isDragging) {
+                                    translationY = dragDeltaY
+                                    scaleX = 1.02f
+                                    scaleY = 1.02f
+                                }
+                            }
+                            .shadow(elevation, RoundedCornerShape(14.dp))
+                            .clip(RoundedCornerShape(14.dp))
+                            .background(
+                                when {
+                                    isDragging -> Color(0xFF23232A)
+                                    isCurrent -> accentColor.copy(alpha = 0.14f)
+                                    else -> Color.White.copy(alpha = 0.03f)
+                                }
+                            )
+                            .clickable { onJump(idx) }
+                            .padding(start = 8.dp, end = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        // Drag handle for reordering
+                        Box(
+                            modifier = Modifier
+                                .size(48.dp)
+                                .pointerInput(qItem.queueId, state.queue.size) {
+                                    detectVerticalDragGestures(
+                                        onDragStart = {
+                                            draggingIndex = idx
+                                            dragDeltaY = 0f
+                                        },
+                                        onDragEnd = {
+                                            draggingIndex = null
+                                            dragDeltaY = 0f
+                                        },
+                                        onDragCancel = {
+                                            draggingIndex = null
+                                            dragDeltaY = 0f
+                                        },
+                                        onVerticalDrag = { change, dragAmount ->
+                                            change.consume()
+                                            val curIdx = draggingIndex ?: return@detectVerticalDragGestures
+                                            dragDeltaY += dragAmount
+                                            val targetShift = (dragDeltaY / rowHeightPx).toInt()
+                                            if (targetShift != 0) {
+                                                val targetIdx = (curIdx + targetShift).coerceIn(0, state.queue.lastIndex)
+                                                if (targetIdx != curIdx) {
+                                                    onMove(curIdx, targetIdx)
+                                                    draggingIndex = targetIdx
+                                                    dragDeltaY -= (targetIdx - curIdx) * rowHeightPx
+                                                }
+                                            }
+                                        },
+                                    )
+                                },
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Icon(
+                                Icons.Filled.DragHandle,
+                                contentDescription = "Reorder track",
+                                tint = if (isDragging) accentColor else AurenTextMuted,
+                                modifier = Modifier.size(20.dp),
+                            )
+                        }
+                        AurenArtwork(
+                            url = qItem.track.artworkUrl,
+                            contentDescription = qItem.track.title,
+                            cornerRadius = 8.dp,
+                            modifier = Modifier.size(44.dp),
+                        )
+                        Spacer(Modifier.width(12.dp))
+                        Column(Modifier.weight(1f)) {
+                            Text(
+                                qItem.track.title,
+                                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                                color = if (isCurrent) accentColor else AurenTextPrimary,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            Text(
+                                if (isCurrent) "Now playing • ${qItem.track.artist}" else qItem.track.artist,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = AurenTextSecondary,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                        IconButton(onClick = { onRemove(idx) }) {
+                            Icon(Icons.Filled.Close, "Remove from queue", tint = AurenTextMuted, modifier = Modifier.size(18.dp))
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

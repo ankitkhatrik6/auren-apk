@@ -1,0 +1,884 @@
+package com.auren.music.playback
+
+import android.content.ComponentName
+import android.content.Context
+import android.net.Uri
+import android.os.SystemClock
+import androidx.core.content.ContextCompat
+import androidx.media3.common.MediaItem
+import androidx.media3.common.MediaMetadata
+import androidx.media3.common.PlaybackException
+import androidx.media3.common.Player
+import androidx.media3.session.MediaController
+import androidx.media3.session.SessionToken
+import com.auren.music.data.local.db.PlaybackStateEntity
+import com.auren.music.data.local.db.QueueDao
+import com.auren.music.data.local.db.QueueItemEntity
+import com.auren.music.data.local.db.TrackCacheDao
+import com.auren.music.data.local.prefs.AudioQualityPreference
+import com.auren.music.data.local.prefs.AurenSettingsStore
+import com.auren.music.data.local.toCacheEntity
+import com.auren.music.data.local.toDomain
+import com.auren.music.data.lyrics.LyricsEngine
+import com.auren.music.data.lyrics.LyricsParser
+import com.auren.music.data.repository.LibraryActionsRepository
+import com.auren.music.data.theme.ArtworkPaletteExtractor
+import com.auren.music.domain.model.ArtworkPaletteColors
+import com.auren.music.domain.model.LyricsDocument
+import com.auren.music.domain.model.ProviderId
+import com.auren.music.domain.model.QueueItem
+import com.auren.music.domain.model.RepeatMode
+import com.auren.music.domain.model.ResolvedStream
+import com.auren.music.domain.model.Track
+import com.auren.music.domain.repository.MusicPlaybackRepository
+import com.google.common.util.concurrent.ListenableFuture
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+import java.util.UUID
+
+data class PlayerUiState(
+    val queue: List<QueueItem> = emptyList(),
+    val currentIndex: Int = -1,
+    val isPlaying: Boolean = false,
+    val isBuffering: Boolean = false,
+    val isResolvingStream: Boolean = false,
+    val durationMs: Long = 0L,
+    val shuffleEnabled: Boolean = false,
+    val repeatMode: RepeatMode = RepeatMode.OFF,
+    val streamNotice: String? = null,
+    val streamRequiresAttestation: Boolean = false,
+    val lyrics: LyricsDocument? = null,
+    val isLoadingLyrics: Boolean = false,
+    val lyricsError: String? = null,
+    val paletteColors: ArtworkPaletteColors? = null,
+) {
+    val currentQueueItem: QueueItem?
+        get() = queue.getOrNull(currentIndex)
+    val currentTrack: Track?
+        get() = currentQueueItem?.track
+}
+
+/**
+ * Single source of truth synchronizing Room queue state with a standard Media3 ExoPlayer session.
+ *
+ * Key architecture guarantees:
+ * - Real multi-item ExoPlayer queue for native Previous / Play-Pause / Next notifications and auto-advance.
+ * - Isolated [positionMs] StateFlow so root screens never recompose on playback progress ticks.
+ * - Safe, throttled in-place metadata updates for live notification lyrics (zero audio stutter).
+ */
+class AurenPlayerController(
+    private val context: Context,
+    private val playbackRepo: MusicPlaybackRepository,
+    private val queueDao: QueueDao,
+    private val trackCacheDao: TrackCacheDao,
+    private val libraryRepo: LibraryActionsRepository,
+    private val lyricsEngine: LyricsEngine,
+    private val paletteExtractor: ArtworkPaletteExtractor,
+    private val settingsStore: AurenSettingsStore,
+) {
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private var controllerFuture: ListenableFuture<MediaController>? = null
+    private var mediaController: MediaController? = null
+    private var positionTickerJob: Job? = null
+    private var streamResolveJob: Job? = null
+    private var lyricsJob: Job? = null
+    private var originalQueueOrder: List<QueueItem> = emptyList()
+    private var lastNotifLyricLine: String? = null
+    private var lastNotifUpdateElapsedMs: Long = 0L
+    private var suppressTransitionResolve: Boolean = false
+    private var loadedQueueIds: List<String> = emptyList()
+
+    private val _state = MutableStateFlow(PlayerUiState())
+    val state: StateFlow<PlayerUiState> = _state.asStateFlow()
+
+    /** Isolated fast-changing position stream to avoid recomposing unrelated screens. */
+    private val _positionMs = MutableStateFlow(0L)
+    val positionMs: StateFlow<Long> = _positionMs.asStateFlow()
+
+    init {
+        connectController()
+        restoreQueueFromDb()
+        startPositionTicker()
+    }
+
+    private fun connectController() {
+        val token = SessionToken(context, ComponentName(context, AurenPlaybackService::class.java))
+        val future = MediaController.Builder(context, token).buildAsync()
+        controllerFuture = future
+        future.addListener(
+            {
+                runCatching {
+                    val ctrl = future.get()
+                    mediaController = ctrl
+                    attachPlayerListener(ctrl)
+                    applyRepeatAndShuffleToPlayer(ctrl, _state.value.repeatMode, _state.value.shuffleEnabled)
+                }
+            },
+            ContextCompat.getMainExecutor(context),
+        )
+    }
+
+    private fun attachPlayerListener(player: Player) {
+        player.addListener(object : Player.Listener {
+            override fun onIsPlayingChanged(isPlaying: Boolean) {
+                _state.update { it.copy(isPlaying = isPlaying) }
+                if (!isPlaying) {
+                    val pos = player.currentPosition.coerceAtLeast(0L)
+                    _positionMs.value = pos
+                    restoreArtistMetadataIfNeeded(player)
+                    persistPlaybackState()
+                }
+            }
+
+            override fun onPlaybackStateChanged(playbackState: Int) {
+                val isBuffering = playbackState == Player.STATE_BUFFERING
+                val newDur = if (playbackState == Player.STATE_READY && player.duration > 0L) {
+                    player.duration
+                } else {
+                    _state.value.durationMs
+                }
+                _state.update { it.copy(isBuffering = isBuffering, durationMs = newDur) }
+                if (playbackState == Player.STATE_ENDED) {
+                    // Only fires after ExoPlayer finishes its real queue (or repeats are OFF).
+                    _state.update { it.copy(isPlaying = false, isBuffering = false) }
+                    persistPlaybackState()
+                }
+            }
+
+            override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
+                if (suppressTransitionResolve) return
+                val idx = player.currentMediaItemIndex
+                val queue = _state.value.queue
+                if (idx !in queue.indices) return
+                val item = queue[idx]
+                val changed = idx != _state.value.currentIndex
+                val uri = mediaItem?.localConfiguration?.uri
+                val isPlaceholder = uri?.scheme == PLACEHOLDER_SCHEME
+
+                if (changed || reason == Player.MEDIA_ITEM_TRANSITION_REASON_AUTO || reason == Player.MEDIA_ITEM_TRANSITION_REASON_SEEK) {
+                    lastNotifLyricLine = null
+                    _positionMs.value = 0L
+                    _state.update {
+                        it.copy(
+                            currentIndex = idx,
+                            durationMs = item.track.durationMs,
+                            streamNotice = null,
+                            streamRequiresAttestation = false,
+                        )
+                    }
+                    loadMetadataSideEffects(item.track)
+                    persistPlaybackState()
+                    if (isPlaceholder) {
+                        resolveTrackAtIndex(idx, autoPlay = true)
+                    } else {
+                        scope.launch { libraryRepo.recordPlay(item.track) }
+                    }
+                }
+            }
+
+            override fun onPlayerError(error: PlaybackException) {
+                val currentItem = player.currentMediaItem
+                val idx = player.currentMediaItemIndex
+                // If ExoPlayer stepped onto an unresolved remote placeholder, resolve it silently.
+                if (currentItem?.localConfiguration?.uri?.scheme == PLACEHOLDER_SCHEME && idx in _state.value.queue.indices) {
+                    resolveTrackAtIndex(idx, autoPlay = true)
+                    return
+                }
+                val track = _state.value.currentTrack
+                _state.update {
+                    it.copy(
+                        isPlaying = false,
+                        isBuffering = false,
+                        streamNotice = "Playback interrupted for ${track?.title ?: "track"}: ${error.errorCodeName}. Tap retry or skip next.",
+                    )
+                }
+            }
+        })
+    }
+
+    private fun restoreQueueFromDb() {
+        scope.launch {
+            val savedItems = queueDao.getQueueItems()
+            if (savedItems.isEmpty()) return@launch
+            val keys = savedItems.map { it.trackCompositeKey }
+            val tracksByKey = trackCacheDao.getByKeys(keys).associateBy { it.compositeKey }
+            val queue = savedItems.mapNotNull { entity ->
+                val tr = tracksByKey[entity.trackCompositeKey]?.toDomain() ?: return@mapNotNull null
+                QueueItem(queueId = entity.queueId, track = tr, position = entity.position)
+            }
+            if (queue.isEmpty()) return@launch
+            val playback = queueDao.getPlaybackState()
+            val idx = playback?.currentQueueId?.let { id ->
+                queue.indexOfFirst { it.queueId == id }
+            }?.takeIf { it >= 0 } ?: 0
+            val repeat = playback?.repeatMode?.let { mode ->
+                runCatching { RepeatMode.valueOf(mode) }.getOrNull()
+            } ?: RepeatMode.OFF
+            val shuffle = playback?.isShuffleEnabled ?: false
+            originalQueueOrder = queue
+            _positionMs.value = playback?.positionMs ?: 0L
+            _state.update {
+                it.copy(
+                    queue = queue,
+                    currentIndex = idx,
+                    durationMs = queue[idx].track.durationMs,
+                    repeatMode = repeat,
+                    shuffleEnabled = shuffle,
+                )
+            }
+            mediaController?.let { ctrl ->
+                applyRepeatAndShuffleToPlayer(ctrl, repeat, shuffle)
+            }
+            loadMetadataSideEffects(queue[idx].track)
+        }
+    }
+
+    fun playTrack(track: Track, queueContext: List<Track> = emptyList()) {
+        val list = if (queueContext.isNotEmpty()) queueContext else listOf(track)
+        val items = list.distinctBy { it.compositeKey }.mapIndexed { idx, t ->
+            QueueItem(queueId = UUID.randomUUID().toString(), track = t, position = idx)
+        }
+        val targetIdx = items.indexOfFirst { it.track.compositeKey == track.compositeKey }.coerceAtLeast(0)
+        originalQueueOrder = items
+        _positionMs.value = 0L
+        lastNotifLyricLine = null
+        _state.update {
+            it.copy(
+                queue = items,
+                currentIndex = targetIdx,
+                durationMs = items[targetIdx].track.durationMs,
+                streamNotice = null,
+                streamRequiresAttestation = false,
+            )
+        }
+        persistQueue(items)
+        playIndex(targetIdx, autoPlay = true, rebuildTimeline = true)
+    }
+
+    fun playQueueItemAt(index: Int) {
+        val s = _state.value
+        if (index !in s.queue.indices) return
+        val ctrl = mediaController
+        if (ctrl != null && loadedQueueIds == s.queue.map { it.queueId } && ctrl.mediaItemCount == s.queue.size) {
+            val targetItem = ctrl.getMediaItemAt(index)
+            if (targetItem.localConfiguration?.uri?.scheme != PLACEHOLDER_SCHEME) {
+                suppressTransitionResolve = false
+                ctrl.seekTo(index, 0L)
+                ctrl.prepare()
+                ctrl.play()
+                return
+            }
+        }
+        playIndex(index, autoPlay = true, rebuildTimeline = false)
+    }
+
+    private fun playIndex(index: Int, autoPlay: Boolean = true, rebuildTimeline: Boolean = false) {
+        val item = _state.value.queue.getOrNull(index) ?: return
+        val track = item.track
+        streamResolveJob?.cancel()
+        lastNotifLyricLine = null
+        _positionMs.value = 0L
+
+        _state.update {
+            it.copy(
+                currentIndex = index,
+                durationMs = track.durationMs,
+                isResolvingStream = true,
+                streamNotice = null,
+                streamRequiresAttestation = false,
+            )
+        }
+        loadMetadataSideEffects(track)
+        persistPlaybackState()
+
+        val ctrl = mediaController
+        // Local files can load immediately without async resolution delay.
+        if (ctrl != null && track.providerId == ProviderId.LOCAL && !track.localUri.isNullOrBlank()) {
+            val localUri = Uri.parse(track.localUri)
+            syncQueueIntoExoPlayer(
+                ctrl = ctrl,
+                queue = _state.value.queue,
+                startIndex = index,
+                resolvedOverride = mapOf(track.compositeKey to (localUri to null)),
+                forceRebuild = rebuildTimeline,
+                autoPlay = autoPlay,
+            )
+            _state.update {
+                it.copy(isResolvingStream = false, streamNotice = null, streamRequiresAttestation = false)
+            }
+            scope.launch { libraryRepo.recordPlay(track) }
+            return
+        }
+
+        resolveTrackAtIndex(index, autoPlay = autoPlay, forceRebuild = rebuildTimeline)
+    }
+
+    private fun resolveTrackAtIndex(index: Int, autoPlay: Boolean, forceRebuild: Boolean = false) {
+        val item = _state.value.queue.getOrNull(index) ?: return
+        val track = item.track
+        streamResolveJob?.cancel()
+        _state.update {
+            it.copy(isResolvingStream = true, streamNotice = null, streamRequiresAttestation = false)
+        }
+
+        streamResolveJob = scope.launch {
+            val settings = settingsStore.settings.first()
+            EqualizerBridge.setEnabled(settings.equalizerEnabled)
+            EqualizerBridge.setPreset(settings.equalizerPreset)
+
+            val preferHigh = settings.audioQuality != AudioQualityPreference.LOW
+            val resolved = playbackRepo.resolveStream(track, preferHigh)
+
+            if (_state.value.currentIndex != index || _state.value.currentTrack?.compositeKey != track.compositeKey) {
+                return@launch
+            }
+
+            when (resolved) {
+                is ResolvedStream.Direct -> {
+                    val controller = mediaController
+                    if (controller == null) {
+                        _state.update {
+                            it.copy(
+                                isResolvingStream = false,
+                                streamNotice = "Playback service is starting. Tap Play again in a moment.",
+                            )
+                        }
+                        return@launch
+                    }
+                    syncQueueIntoExoPlayer(
+                        ctrl = controller,
+                        queue = _state.value.queue,
+                        startIndex = index,
+                        resolvedOverride = mapOf(track.compositeKey to (Uri.parse(resolved.uri) to resolved.mimeType)),
+                        forceRebuild = forceRebuild,
+                        autoPlay = autoPlay,
+                    )
+                    _state.update {
+                        it.copy(
+                            isResolvingStream = false,
+                            streamNotice = null,
+                            streamRequiresAttestation = false,
+                        )
+                    }
+                    libraryRepo.recordPlay(track)
+                }
+                is ResolvedStream.Unavailable -> {
+                    mediaController?.pause()
+                    _state.update {
+                        it.copy(
+                            isResolvingStream = false,
+                            isPlaying = false,
+                            streamNotice = resolved.reason,
+                            streamRequiresAttestation = resolved.requiresAttestation,
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    private fun syncQueueIntoExoPlayer(
+        ctrl: MediaController,
+        queue: List<QueueItem>,
+        startIndex: Int,
+        resolvedOverride: Map<String, Pair<Uri, String?>> = emptyMap(),
+        forceRebuild: Boolean = false,
+        autoPlay: Boolean = true,
+    ) {
+        val queueIds = queue.map { it.queueId }
+        val timelineMatches = !forceRebuild && loadedQueueIds == queueIds && ctrl.mediaItemCount == queue.size
+
+        suppressTransitionResolve = true
+        try {
+            if (timelineMatches && startIndex in 0 until ctrl.mediaItemCount) {
+                val targetTrack = queue[startIndex].track
+                val override = resolvedOverride[targetTrack.compositeKey]
+                if (override != null) {
+                    val updated = buildMediaItem(targetTrack, override.first, override.second)
+                    ctrl.replaceMediaItem(startIndex, updated)
+                }
+                if (ctrl.currentMediaItemIndex != startIndex) {
+                    ctrl.seekTo(startIndex, 0L)
+                } else if (override != null) {
+                    ctrl.seekTo(startIndex, 0L)
+                }
+                ctrl.prepare()
+                if (autoPlay) ctrl.play()
+            } else {
+                val mediaItems = queue.map { q ->
+                    val tr = q.track
+                    val override = resolvedOverride[tr.compositeKey]
+                    when {
+                        override != null -> buildMediaItem(tr, override.first, override.second)
+                        tr.providerId == ProviderId.LOCAL && !tr.localUri.isNullOrBlank() ->
+                            buildMediaItem(tr, Uri.parse(tr.localUri), null)
+                        else -> buildMediaItem(
+                            tr,
+                            Uri.parse("$PLACEHOLDER_SCHEME://resolve/${Uri.encode(tr.compositeKey)}"),
+                            null,
+                        )
+                    }
+                }
+                loadedQueueIds = queueIds
+                applyRepeatAndShuffleToPlayer(ctrl, _state.value.repeatMode, _state.value.shuffleEnabled)
+                ctrl.setMediaItems(mediaItems, startIndex.coerceIn(0, mediaItems.lastIndex), 0L)
+                ctrl.prepare()
+                if (autoPlay) ctrl.play()
+            }
+        } finally {
+            suppressTransitionResolve = false
+        }
+    }
+
+    private fun buildMediaItem(
+        track: Track,
+        uri: Uri,
+        mimeType: String?,
+        artistOverride: String? = null,
+    ): MediaItem {
+        val displayArtist = artistOverride?.takeIf { it.isNotBlank() } ?: track.artist
+        val metadata = MediaMetadata.Builder()
+            .setTitle(track.title)
+            .setDisplayTitle(track.title)
+            .setArtist(displayArtist)
+            .setSubtitle(track.artist)
+            .setAlbumTitle(track.album)
+            .setArtworkUri(
+                com.auren.music.domain.model.ArtworkUrlNormalizer.normalize(track.artworkUrl, sizePx = 544)
+                    ?.let { Uri.parse(it) }
+            )
+            .build()
+        return MediaItem.Builder()
+            .setMediaId(track.compositeKey)
+            .setUri(uri)
+            .setMimeType(mimeType)
+            .setMediaMetadata(metadata)
+            .build()
+    }
+
+    fun retryCurrentTrack() {
+        val idx = _state.value.currentIndex
+        if (idx >= 0) playIndex(idx, autoPlay = true, rebuildTimeline = false)
+    }
+
+    fun togglePlayPause() {
+        val ctrl = mediaController
+        val s = _state.value
+        val track = s.currentTrack ?: return
+        if (ctrl == null) return
+
+        val curUri = ctrl.currentMediaItem?.localConfiguration?.uri
+        val isReadyItem = ctrl.mediaItemCount > 0 && curUri?.scheme != PLACEHOLDER_SCHEME && s.streamNotice == null
+
+        when {
+            ctrl.isPlaying -> ctrl.pause()
+            isReadyItem -> {
+                if (ctrl.playbackState == Player.STATE_ENDED) ctrl.seekTo(0L)
+                if (ctrl.playbackState == Player.STATE_IDLE) ctrl.prepare()
+                ctrl.play()
+            }
+            else -> playIndex(s.currentIndex.coerceAtLeast(0), autoPlay = true, rebuildTimeline = loadedQueueIds.isEmpty())
+        }
+    }
+
+    fun seekTo(positionMs: Long) {
+        val ctrl = mediaController
+        val maxDur = ctrl?.duration?.takeIf { it > 0L } ?: _state.value.durationMs
+        val clamped = if (maxDur > 0L) positionMs.coerceIn(0L, maxDur) else positionMs.coerceAtLeast(0L)
+        ctrl?.seekTo(clamped)
+        _positionMs.value = clamped
+        if (ctrl?.isPlaying == true) {
+            pushNotificationLyricForPosition(clamped, forceUpdate = true)
+        }
+    }
+
+    fun next() {
+        val s = _state.value
+        if (s.queue.isEmpty()) return
+        val ctrl = mediaController
+        if (ctrl != null && loadedQueueIds == s.queue.map { it.queueId } && ctrl.hasNextMediaItem()) {
+            ctrl.seekToNextMediaItem()
+            ctrl.play()
+            return
+        }
+        val nextIndex = when {
+            s.currentIndex < s.queue.lastIndex -> s.currentIndex + 1
+            s.repeatMode == RepeatMode.ALL -> 0
+            else -> return
+        }
+        playIndex(nextIndex, autoPlay = true)
+    }
+
+    fun previous() {
+        val s = _state.value
+        if (s.queue.isEmpty()) return
+        if (_positionMs.value > 3000L) {
+            seekTo(0L)
+            return
+        }
+        val ctrl = mediaController
+        if (ctrl != null && loadedQueueIds == s.queue.map { it.queueId } && ctrl.hasPreviousMediaItem()) {
+            ctrl.seekToPreviousMediaItem()
+            ctrl.play()
+            return
+        }
+        val prevIndex = if (s.currentIndex > 0) s.currentIndex - 1
+        else if (s.repeatMode == RepeatMode.ALL) s.queue.lastIndex
+        else 0
+        playIndex(prevIndex, autoPlay = true)
+    }
+
+    fun toggleShuffle() {
+        val s = _state.value
+        if (s.queue.isEmpty()) return
+        val enable = !s.shuffleEnabled
+        val current = s.currentQueueItem
+        val updated = if (enable) {
+            val rest = s.queue.filterNot { it.queueId == current?.queueId }.shuffled()
+            (listOfNotNull(current) + rest).mapIndexed { i, q -> q.copy(position = i) }
+        } else {
+            val base = if (originalQueueOrder.isNotEmpty()) originalQueueOrder else s.queue
+            base.filter { o -> s.queue.any { it.queueId == o.queueId } }
+                .mapIndexed { i, q -> q.copy(position = i) }
+        }
+        val newIdx = current?.let { c -> updated.indexOfFirst { it.queueId == c.queueId } }?.coerceAtLeast(0) ?: 0
+        _state.update {
+            it.copy(queue = updated, currentIndex = newIdx, shuffleEnabled = enable)
+        }
+        val ctrl = mediaController
+        if (ctrl != null && ctrl.mediaItemCount == s.queue.size) {
+            val curPos = ctrl.currentPosition.coerceAtLeast(0L)
+            val wasPlaying = ctrl.isPlaying
+            val currentItem = ctrl.currentMediaItem
+            val override = if (current != null && currentItem?.localConfiguration?.uri?.scheme != PLACEHOLDER_SCHEME) {
+                currentItem?.localConfiguration?.uri?.let { uri ->
+                    mapOf(current.track.compositeKey to (uri to currentItem.localConfiguration?.mimeType))
+                } ?: emptyMap()
+            } else emptyMap()
+            syncQueueIntoExoPlayer(ctrl, updated, newIdx, override, forceRebuild = true, autoPlay = wasPlaying)
+            if (curPos > 0L) ctrl.seekTo(newIdx, curPos)
+        }
+        persistQueue(updated)
+        persistPlaybackState()
+    }
+
+    fun cycleRepeatMode() {
+        val next = when (_state.value.repeatMode) {
+            RepeatMode.OFF -> RepeatMode.ALL
+            RepeatMode.ALL -> RepeatMode.ONE
+            RepeatMode.ONE -> RepeatMode.OFF
+        }
+        _state.update { it.copy(repeatMode = next) }
+        mediaController?.let { applyRepeatAndShuffleToPlayer(it, next, _state.value.shuffleEnabled) }
+        persistPlaybackState()
+    }
+
+    private fun applyRepeatAndShuffleToPlayer(ctrl: Player, repeatMode: RepeatMode, shuffle: Boolean) {
+        ctrl.repeatMode = when (repeatMode) {
+            RepeatMode.OFF -> Player.REPEAT_MODE_OFF
+            RepeatMode.ALL -> Player.REPEAT_MODE_ALL
+            RepeatMode.ONE -> Player.REPEAT_MODE_ONE
+        }
+        // Queue order is already shuffled explicitly so UI order matches ExoPlayer order.
+        ctrl.shuffleModeEnabled = false
+    }
+
+    fun addToQueue(track: Track) {
+        val current = _state.value.queue
+        val newItem = QueueItem(UUID.randomUUID().toString(), track, current.size)
+        val updated = current + newItem
+        originalQueueOrder = originalQueueOrder + newItem
+        val idx = if (_state.value.currentIndex < 0) 0 else _state.value.currentIndex
+        _state.update { it.copy(queue = updated, currentIndex = idx) }
+        mediaController?.let { ctrl ->
+            if (loadedQueueIds.isNotEmpty() && loadedQueueIds.size == current.size) {
+                val uri = if (track.providerId == ProviderId.LOCAL && !track.localUri.isNullOrBlank()) {
+                    Uri.parse(track.localUri)
+                } else {
+                    Uri.parse("$PLACEHOLDER_SCHEME://resolve/${Uri.encode(track.compositeKey)}")
+                }
+                ctrl.addMediaItem(buildMediaItem(track, uri, null))
+                loadedQueueIds = updated.map { it.queueId }
+            }
+        }
+        persistQueue(updated)
+        if (current.isEmpty()) {
+            loadMetadataSideEffects(track)
+        }
+    }
+
+    fun playNext(track: Track) {
+        val s = _state.value
+        if (s.queue.isEmpty()) {
+            playTrack(track)
+            return
+        }
+        val insertAt = (s.currentIndex + 1).coerceIn(0, s.queue.size)
+        val newItem = QueueItem(UUID.randomUUID().toString(), track, insertAt)
+        val mutable = s.queue.toMutableList()
+        mutable.add(insertAt, newItem)
+        val reindexed = mutable.mapIndexed { i, q -> q.copy(position = i) }
+        _state.update { it.copy(queue = reindexed) }
+        mediaController?.let { ctrl ->
+            if (loadedQueueIds.size == s.queue.size) {
+                val uri = if (track.providerId == ProviderId.LOCAL && !track.localUri.isNullOrBlank()) {
+                    Uri.parse(track.localUri)
+                } else {
+                    Uri.parse("$PLACEHOLDER_SCHEME://resolve/${Uri.encode(track.compositeKey)}")
+                }
+                ctrl.addMediaItem(insertAt, buildMediaItem(track, uri, null))
+                loadedQueueIds = reindexed.map { it.queueId }
+            }
+        }
+        persistQueue(reindexed)
+    }
+
+    fun moveQueueItem(fromIndex: Int, toIndex: Int) {
+        val s = _state.value
+        if (fromIndex !in s.queue.indices || toIndex !in s.queue.indices || fromIndex == toIndex) return
+        val currentId = s.currentQueueItem?.queueId
+        val mutable = s.queue.toMutableList()
+        val moved = mutable.removeAt(fromIndex)
+        mutable.add(toIndex, moved)
+        val reindexed = mutable.mapIndexed { i, q -> q.copy(position = i) }
+        val newCurrentIdx = currentId?.let { id -> reindexed.indexOfFirst { it.queueId == id } } ?: s.currentIndex
+        _state.update { it.copy(queue = reindexed, currentIndex = newCurrentIdx) }
+        mediaController?.let { ctrl ->
+            if (loadedQueueIds.size == s.queue.size) {
+                ctrl.moveMediaItem(fromIndex, toIndex)
+                loadedQueueIds = reindexed.map { it.queueId }
+            }
+        }
+        persistQueue(reindexed)
+    }
+
+    fun removeQueueItem(index: Int) {
+        val s = _state.value
+        if (index !in s.queue.indices) return
+        val mutable = s.queue.toMutableList()
+        mutable.removeAt(index)
+        val reindexed = mutable.mapIndexed { i, q -> q.copy(position = i) }
+        val newIdx = when {
+            reindexed.isEmpty() -> -1
+            index < s.currentIndex -> s.currentIndex - 1
+            index == s.currentIndex -> s.currentIndex.coerceAtMost(reindexed.lastIndex)
+            else -> s.currentIndex
+        }
+        _state.update {
+            it.copy(
+                queue = reindexed,
+                currentIndex = newIdx,
+                isPlaying = if (reindexed.isEmpty()) false else it.isPlaying,
+            )
+        }
+        mediaController?.let { ctrl ->
+            if (reindexed.isEmpty()) {
+                ctrl.stop()
+                ctrl.clearMediaItems()
+                loadedQueueIds = emptyList()
+            } else if (loadedQueueIds.size == s.queue.size) {
+                ctrl.removeMediaItem(index)
+                loadedQueueIds = reindexed.map { it.queueId }
+            }
+        }
+        persistQueue(reindexed)
+    }
+
+    fun clearQueue() {
+        streamResolveJob?.cancel()
+        mediaController?.stop()
+        mediaController?.clearMediaItems()
+        loadedQueueIds = emptyList()
+        originalQueueOrder = emptyList()
+        lastNotifLyricLine = null
+        _positionMs.value = 0L
+        _state.update {
+            PlayerUiState(repeatMode = it.repeatMode, shuffleEnabled = it.shuffleEnabled)
+        }
+        scope.launch {
+            queueDao.clearQueue()
+            queueDao.savePlaybackState(
+                PlaybackStateEntity(1, null, null, 0L, _state.value.repeatMode.name, false, System.currentTimeMillis())
+            )
+        }
+    }
+
+    fun refreshLyrics(force: Boolean = false) {
+        val track = _state.value.currentTrack ?: return
+        loadLyricsFor(track, force)
+    }
+
+    private fun loadMetadataSideEffects(track: Track) {
+        loadLyricsFor(track, forceRefresh = false)
+        scope.launch {
+            val palette = paletteExtractor.extractFor(track.artworkUrl)
+            if (_state.value.currentTrack?.compositeKey == track.compositeKey) {
+                _state.update { it.copy(paletteColors = palette) }
+                if (!track.artworkUrl.isNullOrBlank()) {
+                    settingsStore.saveLastArtworkPalette(
+                        dominantArgb = palette.dominantArgb,
+                        vibrantArgb = palette.vibrantArgb,
+                        mutedArgb = palette.mutedArgb,
+                    )
+                }
+            }
+        }
+    }
+
+    private fun loadLyricsFor(track: Track, forceRefresh: Boolean) {
+        lyricsJob?.cancel()
+        _state.update { it.copy(lyrics = null, isLoadingLyrics = true, lyricsError = null) }
+        lyricsJob = scope.launch {
+            val primary = settingsStore.settings.first().lyricsPrimarySource
+            val doc = lyricsEngine.getLyrics(track, primarySource = primary, forceRefresh = forceRefresh)
+            if (_state.value.currentTrack?.compositeKey == track.compositeKey) {
+                _state.update {
+                    it.copy(
+                        lyrics = doc,
+                        isLoadingLyrics = false,
+                        lyricsError = if (doc == null) "No lyrics found on LRCLIB or Kugou for this track." else null,
+                    )
+                }
+            }
+        }
+    }
+
+    private fun pushNotificationLyricForPosition(positionMs: Long, forceUpdate: Boolean = false) {
+        val ctrl = mediaController ?: return
+        if (!ctrl.isPlaying || ctrl.mediaItemCount == 0) return
+        val idx = ctrl.currentMediaItemIndex
+        val currentItem = ctrl.currentMediaItem ?: return
+        val curConfig = currentItem.localConfiguration ?: return
+        if (curConfig.uri.scheme == PLACEHOLDER_SCHEME) return
+        val track = _state.value.currentTrack ?: return
+        val doc = _state.value.lyrics ?: return
+        if (!doc.isSynced || doc.lines.isEmpty()) return
+
+        val activeIdx = LyricsParser.findActiveLineIndex(doc.lines, positionMs)
+        val lineText = doc.lines.getOrNull(activeIdx)?.text?.trim()?.takeIf { it.isNotEmpty() } ?: return
+        val now = SystemClock.elapsedRealtime()
+        if (!forceUpdate && (lineText == lastNotifLyricLine || now - lastNotifUpdateElapsedMs < LYRIC_NOTIF_THROTTLE_MS)) {
+            return
+        }
+        lastNotifLyricLine = lineText
+        lastNotifUpdateElapsedMs = now
+
+        val artistLine = NotificationMetadataFormatter.computeArtistLine(track.artist, lineText)
+        val updatedMeta = currentItem.mediaMetadata.buildUpon()
+            .setTitle(track.title)
+            .setDisplayTitle(track.title)
+            .setArtist(artistLine)
+            .setSubtitle(track.artist)
+            .build()
+        val updatedItem = currentItem.buildUpon()
+            .setMediaMetadata(updatedMeta)
+            .build()
+        runCatching {
+            // Identical localConfiguration updates metadata in-place in ExoPlayer without interrupting audio.
+            ctrl.replaceMediaItem(idx, updatedItem)
+        }
+    }
+
+    private fun restoreArtistMetadataIfNeeded(player: Player) {
+        if (lastNotifLyricLine == null) return
+        lastNotifLyricLine = null
+        val idx = player.currentMediaItemIndex
+        val currentItem = player.currentMediaItem ?: return
+        if (currentItem.localConfiguration?.uri?.scheme == PLACEHOLDER_SCHEME) return
+        val track = _state.value.currentTrack ?: return
+        val updatedMeta = currentItem.mediaMetadata.buildUpon()
+            .setTitle(track.title)
+            .setDisplayTitle(track.title)
+            .setArtist(track.artist)
+            .setSubtitle(track.artist)
+            .build()
+        val updatedItem = currentItem.buildUpon()
+            .setMediaMetadata(updatedMeta)
+            .build()
+        runCatching {
+            player.replaceMediaItem(idx, updatedItem)
+        }
+    }
+
+    private fun startPositionTicker() {
+        positionTickerJob?.cancel()
+        positionTickerJob = scope.launch {
+            while (isActive) {
+                val ctrl = mediaController
+                if (ctrl != null && ctrl.isPlaying) {
+                    val pos = ctrl.currentPosition.coerceAtLeast(0L)
+                    _positionMs.value = pos
+                    val dur = ctrl.duration
+                    if (dur > 0L && dur != _state.value.durationMs) {
+                        _state.update { it.copy(durationMs = dur) }
+                    }
+                    pushNotificationLyricForPosition(pos)
+                    delay(250L)
+                } else {
+                    delay(500L)
+                }
+            }
+        }
+    }
+
+    private fun persistQueue(items: List<QueueItem>) {
+        scope.launch {
+            if (items.isNotEmpty()) {
+                trackCacheDao.upsertAll(items.map { it.track.toCacheEntity() })
+            }
+            queueDao.replaceQueue(
+                items.mapIndexed { idx, q ->
+                    QueueItemEntity(
+                        queueId = q.queueId,
+                        trackCompositeKey = q.track.compositeKey,
+                        position = idx,
+                    )
+                }
+            )
+            persistPlaybackState()
+        }
+    }
+
+    private fun persistPlaybackState() {
+        val s = _state.value
+        val pos = _positionMs.value
+        scope.launch {
+            queueDao.savePlaybackState(
+                PlaybackStateEntity(
+                    id = 1,
+                    currentQueueId = s.currentQueueItem?.queueId,
+                    currentTrackKey = s.currentTrack?.compositeKey,
+                    positionMs = pos,
+                    repeatMode = s.repeatMode.name,
+                    isShuffleEnabled = s.shuffleEnabled,
+                    updatedAtEpochMs = System.currentTimeMillis(),
+                )
+            )
+        }
+    }
+
+    fun release() {
+        positionTickerJob?.cancel()
+        streamResolveJob?.cancel()
+        lyricsJob?.cancel()
+        persistPlaybackState()
+        controllerFuture?.let { MediaController.releaseFuture(it) }
+        controllerFuture = null
+        mediaController = null
+    }
+
+    companion object {
+        private const val PLACEHOLDER_SCHEME = "auren"
+        private const val LYRIC_NOTIF_THROTTLE_MS = 1200L
+    }
+}

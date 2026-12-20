@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+
+    <!-- Outer subtle concentric ring -->
+    <path
+        android:pathData="M54,27.68 A26.32,26.32 0 1,1 54,80.32 A26.32,26.32 0 1,1 54,27.68 Z"
+        android:strokeAlpha="0.35"
+        android:strokeColor="#FFFFFF"
+        android:strokeWidth="3.2" />
+
+    <!-- Outer bold rounded arc -->
+    <path
+        android:pathData="M70.20,33.26 A26.32,26.32 0 1,1 29.27,63.00"
+        android:strokeColor="#FFFFFF"
+        android:strokeLineCap="round"
+        android:strokeWidth="3.8" />
+
+    <!-- Inner concentric ring -->
+    <path
+        android:pathData="M54,38.32 A15.68,15.68 0 1,1 54,69.68 A15.68,15.68 0 1,1 54,38.32 Z"
+        android:strokeAlpha="0.78"
+        android:strokeColor="#FFFFFF"
+        android:strokeWidth="3.2" />
+
+    <!-- Center focal dot -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M54,49.8 A4.2,4.2 0 1,1 54,58.2 A4.2,4.2 0 1,1 54,49.8 Z" />
+</vector>
