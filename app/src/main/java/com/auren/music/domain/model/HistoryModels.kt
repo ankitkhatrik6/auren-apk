@@ -34,7 +34,9 @@ object HistoryTimelineGrouper {
         locale: Locale = Locale.getDefault(),
     ): List<HistorySection> {
         if (entries.isEmpty()) return emptyList()
-        val sorted = entries.sortedByDescending { it.playedAtEpochMs }
+        val sorted = entries
+            .sortedByDescending { it.playedAtEpochMs }
+            .distinctBy { it.track.compositeKey }
 
         val cal = Calendar.getInstance(locale).apply { timeInMillis = nowEpochMs }
         val todayStart = startOfDay(cal)

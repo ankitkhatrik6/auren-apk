@@ -107,29 +107,29 @@ fun HomeScreen(
     }
 
     val filteredSections = remember(state.sections, state.selectedChip) {
+        val base = state.sections.filterNot { it.id == "local_library" }
         val selected = when (state.selectedChip) {
-            HomeFilterChip.ALL -> state.sections
-            HomeFilterChip.DISCOVER -> state.sections.filter {
+            HomeFilterChip.ALL -> base
+            HomeFilterChip.DISCOVER -> base.filter {
                 !it.id.startsWith("local_") && it.id != "recently_played"
             }
-            HomeFilterChip.CHARTS -> state.sections.filter {
+            HomeFilterChip.CHARTS -> base.filter {
                 it.title.contains("chart", true) ||
                     it.title.contains("trend", true) ||
                     it.title.contains("top", true) ||
                     it.title.contains("popular", true) ||
                     it.id.contains("trending") ||
                     it.id.contains("chart")
-            }.ifEmpty { state.sections.take(3) }
-            HomeFilterChip.LOCAL -> state.sections.filter { it.id.startsWith("local_") }
+            }.ifEmpty { base.take(3) }
+            HomeFilterChip.LOCAL -> base.filter { it.id.startsWith("local_") }
         }
         selected.distinctBy { it.id }
     }
 
-    val quickResumeTracks = remember(recentTracks, localTracks, state.selectedChip) {
+    val quickResumeTracks = remember(recentTracks, state.selectedChip) {
         when (state.selectedChip) {
-            HomeFilterChip.LOCAL -> localTracks.take(6)
-            HomeFilterChip.CHARTS -> emptyList()
-            else -> (recentTracks + localTracks).distinctBy { it.compositeKey }.take(6)
+            HomeFilterChip.CHARTS, HomeFilterChip.LOCAL -> emptyList()
+            else -> recentTracks.distinctBy { it.compositeKey }.take(6)
         }
     }
 

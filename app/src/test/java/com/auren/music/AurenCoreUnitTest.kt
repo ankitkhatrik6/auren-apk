@@ -139,12 +139,15 @@ class AurenCoreUnitTest {
     fun historyTimelineGrouper_groupsChronologicalBucketsAccurately() {
         val now = 1_766_200_000_000L // fixed anchor timestamp
         val day = 86_400_000L
-        val t = Track("1", ProviderId.LOCAL, "1", "Echoes", "AUREN Artist")
+        val t1 = Track("1", ProviderId.LOCAL, "1", "Echoes", "AUREN Artist")
+        val t2 = Track("2", ProviderId.LOCAL, "2", "Mirage", "AUREN Artist")
+        val t3 = Track("3", ProviderId.LOCAL, "3", "Nocturne", "AUREN Artist")
+        val t4 = Track("4", ProviderId.LOCAL, "4", "Velvet", "AUREN Artist")
         val entries = listOf(
-            com.auren.music.domain.model.HistoryTimelineEntry(1L, t, now - 5 * 60_000L),
-            com.auren.music.domain.model.HistoryTimelineEntry(2L, t, now - day),
-            com.auren.music.domain.model.HistoryTimelineEntry(3L, t, now - 3 * day),
-            com.auren.music.domain.model.HistoryTimelineEntry(4L, t, now - 14 * day),
+            com.auren.music.domain.model.HistoryTimelineEntry(1L, t1, now - 5 * 60_000L),
+            com.auren.music.domain.model.HistoryTimelineEntry(2L, t2, now - day),
+            com.auren.music.domain.model.HistoryTimelineEntry(3L, t3, now - 3 * day),
+            com.auren.music.domain.model.HistoryTimelineEntry(4L, t4, now - 14 * day),
         )
         val sections = com.auren.music.domain.model.HistoryTimelineGrouper.group(entries, nowEpochMs = now)
         val buckets = sections.map { it.bucket }
@@ -154,6 +157,37 @@ class AurenCoreUnitTest {
         assertTrue(com.auren.music.domain.model.HistoryBucket.PREVIOUS_DATES in buckets)
         assertEquals("5m ago", com.auren.music.domain.model.HistoryTimelineGrouper.formatPlaybackTime(now - 5 * 60_000L, now))
         assertEquals("Just now", com.auren.music.domain.model.HistoryTimelineGrouper.formatPlaybackTime(now - 10_000L, now))
+    }
+
+    @Test
+    fun historyTimelineGrouper_deduplicatesRepeatedTracksKeepingLatest() {
+        val now = 1_766_200_000_000L
+        val day = 86_400_000L
+        val repeated = Track("1", ProviderId.LOCAL, "1", "Echoes", "AUREN Artist")
+        val other = Track("2", ProviderId.LOCAL, "2", "Pulse", "AUREN Artist")
+        val entries = listOf(
+            com.auren.music.domain.model.HistoryTimelineEntry(1L, repeated, now - 2 * day),
+            com.auren.music.domain.model.HistoryTimelineEntry(2L, other, now - day),
+            com.auren.music.domain.model.HistoryTimelineEntry(3L, repeated, now - 2 * 60_000L),
+        )
+        val sections = com.auren.music.domain.model.HistoryTimelineGrouper.group(entries, nowEpochMs = now)
+        val flat = sections.flatMap { it.entries }
+        assertEquals(2, flat.size)
+        assertEquals(3L, flat.first().historyId)
+        assertEquals(com.auren.music.domain.model.HistoryBucket.TODAY, sections.first().bucket)
+    }
+
+    @Test
+    fun playerArtworkStyle_parsesAllFiveStyles() {
+        val styles = com.auren.music.domain.model.PlayerArtworkStyle.entries
+        assertEquals(5, styles.size)
+        styles.forEach { style ->
+            assertEquals(style, com.auren.music.domain.model.PlayerArtworkStyle.fromKey(style.name))
+        }
+        assertEquals(
+            com.auren.music.domain.model.PlayerArtworkStyle.FULL,
+            com.auren.music.domain.model.PlayerArtworkStyle.fromKey("UNKNOWN_STYLE"),
+        )
     }
 
     @Test

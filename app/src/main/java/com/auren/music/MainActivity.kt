@@ -422,6 +422,11 @@ private fun AurenRoot(container: com.auren.music.di.AurenAppContainer) {
                                             scope.launch { snackbarHostState.showSnackbar(msg) }
                                         }
                                     },
+                                    onApplyLocalCoverUri = { uri ->
+                                        detailVm.setLocalPlaylistCoverFromGallery(uri) { msg ->
+                                            scope.launch { snackbarHostState.showSnackbar(msg) }
+                                        }
+                                    },
                                 )
                             }
                             OverlayRoute.None -> {
@@ -465,6 +470,7 @@ private fun AurenRoot(container: com.auren.music.di.AurenAppContainer) {
                                             onOpenCategory = searchVm::openCategory,
                                             onRequestCategoryCovers = searchVm::ensureCategoryCovers,
                                             onClearSearch = searchVm::clearSearch,
+                                            onClearSearchHistory = searchVm::clearRecent,
                                             onLoadMore = searchVm::loadMore,
                                             onPlayTrack = { t, ctx -> container.playerController.playTrack(t, ctx) },
                                             onTrackMore = { optionsTrack = it },
@@ -560,6 +566,7 @@ private fun AurenRoot(container: com.auren.music.di.AurenAppContainer) {
                                     onSetEqualizerEnabled = settingsVm::setEqualizerEnabled,
                                     onSetEqualizerPreset = settingsVm::setEqualizerPreset,
                                     onSetEqualizerCustomBands = settingsVm::setEqualizerCustomBands,
+                                    onSetArtworkStyle = settingsVm::setPlayerArtworkStyle,
                                     onDismiss = {
                                         showFullPlayer = false
                                         openPlayerInQueue = false
@@ -607,7 +614,9 @@ private fun AurenRoot(container: com.auren.music.di.AurenAppContainer) {
                 }
 
                 if (showCreatePlaylist) {
+                    val seedArtUrls = recentTracks.mapNotNull { it.artworkUrl }.distinct()
                     CreatePlaylistDialog(
+                        canAutoCollage = seedArtUrls.isNotEmpty(),
                         onDismiss = { showCreatePlaylist = false },
                         onConfirm = { name ->
                             showCreatePlaylist = false
@@ -615,17 +624,41 @@ private fun AurenRoot(container: com.auren.music.di.AurenAppContainer) {
                             selectedDest = TopDestination.LIBRARY
                             libraryVm.selectTab(LibraryTab.PLAYLISTS)
                         },
+                        onConfirmWithCover = { name, choice, uri ->
+                            showCreatePlaylist = false
+                            val autoUrls = if (choice == com.auren.music.ui.components.PlaylistCoverChoice.AUTO_COLLAGE) seedArtUrls else emptyList()
+                            libraryVm.createPlaylist(
+                                name = name,
+                                coverUri = if (choice == com.auren.music.ui.components.PlaylistCoverChoice.CUSTOM_PHOTO) uri else null,
+                                autoCoverSeedUrls = autoUrls,
+                            )
+                            selectedDest = TopDestination.LIBRARY
+                            libraryVm.selectTab(LibraryTab.PLAYLISTS)
+                        },
                     )
                 }
 
                 if (showSaveQueueDialog) {
+                    val queueTracks = playerState.queue.map { it.track }
+                    val queueArtUrls = queueTracks.mapNotNull { it.artworkUrl }.distinct()
                     CreatePlaylistDialog(
                         title = "Save queue as playlist",
                         initialName = "AUREN Queue",
+                        canAutoCollage = queueArtUrls.isNotEmpty(),
                         onDismiss = { showSaveQueueDialog = false },
                         onConfirm = { name ->
                             showSaveQueueDialog = false
-                            libraryVm.saveQueueAsPlaylist(name, playerState.queue.map { it.track })
+                            libraryVm.saveQueueAsPlaylist(name, queueTracks)
+                        },
+                        onConfirmWithCover = { name, choice, uri ->
+                            showSaveQueueDialog = false
+                            libraryVm.saveQueueAsPlaylist(
+                                name = name,
+                                tracks = queueTracks,
+                                coverUri = if (choice == com.auren.music.ui.components.PlaylistCoverChoice.CUSTOM_PHOTO) uri else null,
+                                autoGenerateCover = choice == com.auren.music.ui.components.PlaylistCoverChoice.AUTO_COLLAGE ||
+                                    choice == com.auren.music.ui.components.PlaylistCoverChoice.KEEP,
+                            )
                         },
                     )
                 }

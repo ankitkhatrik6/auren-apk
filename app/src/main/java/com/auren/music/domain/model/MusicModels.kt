@@ -202,8 +202,10 @@ data class ArtworkPaletteColors(
 
 enum class PlayerArtworkStyle(val label: String) {
     FULL("Full"),
-    FRAMED("Framed"),
     VINYL("Vinyl"),
+    FRAMED("Vintage Frame"),
+    GLASS("Glass"),
+    CASSETTE("Cassette"),
     ;
 
     companion object {

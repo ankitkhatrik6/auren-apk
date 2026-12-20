@@ -325,32 +325,6 @@ fun LibraryScreen(
         ) {
             when (effectiveTab) {
                 LibraryTab.PLAYLISTS -> {
-                    if (smartPlaylists.isNotEmpty() && filterQuery.isBlank()) {
-                        item(key = "smart_header") {
-                            Text(
-                                "Smart collections",
-                                style = AurenEditorialType.serifSection,
-                                color = AurenTextPrimary,
-                                modifier = Modifier.padding(horizontal = 20.dp, vertical = 4.dp),
-                            )
-                        }
-                        item(key = "smart_grid") {
-                            SmartPlaylistsGrid(
-                                playlists = smartPlaylists,
-                                onPlaySmart = { sp ->
-                                    if (sp.tracks.isNotEmpty()) onPlayTrack(sp.tracks.first(), sp.tracks)
-                                },
-                            )
-                        }
-                        item(key = "user_pl_header") {
-                            Text(
-                                "Your playlists",
-                                style = AurenEditorialType.serifSection,
-                                color = AurenTextPrimary,
-                                modifier = Modifier.padding(start = 20.dp, end = 20.dp, top = 12.dp, bottom = 4.dp),
-                            )
-                        }
-                    }
                     if (filteredPlaylists.isEmpty()) {
                         item {
                             EmptyStatePanel(

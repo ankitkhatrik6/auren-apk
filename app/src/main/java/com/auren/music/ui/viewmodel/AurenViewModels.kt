@@ -348,9 +348,24 @@ class LibraryViewModel(private val container: AurenAppContainer) : ViewModel() {
         }
     }
 
-    fun createPlaylist(name: String, description: String? = null) {
+    fun createPlaylist(
+        name: String,
+        description: String? = null,
+        coverUri: android.net.Uri? = null,
+        autoCoverSeedUrls: List<String> = emptyList(),
+    ) {
         viewModelScope.launch {
-            container.playlistRepository.createPlaylist(name, description)
+            val id = container.playlistRepository.createPlaylist(name, description)
+            when {
+                coverUri != null -> {
+                    container.playlistCoverManager.saveGalleryCover(id, coverUri)
+                        .onSuccess { savedUri -> container.playlistRepository.updatePlaylistArtwork(id, savedUri) }
+                }
+                autoCoverSeedUrls.isNotEmpty() -> {
+                    container.playlistCoverManager.generateFourCoverCollage(id, autoCoverSeedUrls.shuffled().take(4))
+                        .onSuccess { collageUri -> container.playlistRepository.updatePlaylistArtwork(id, collageUri) }
+                }
+            }
             _statusMessage.value = "Playlist '$name' created"
         }
     }
@@ -376,10 +391,28 @@ class LibraryViewModel(private val container: AurenAppContainer) : ViewModel() {
         }
     }
 
-    fun saveQueueAsPlaylist(name: String, tracks: List<Track>) {
+    fun saveQueueAsPlaylist(
+        name: String,
+        tracks: List<Track>,
+        coverUri: android.net.Uri? = null,
+        autoGenerateCover: Boolean = true,
+    ) {
         if (tracks.isEmpty()) return
         viewModelScope.launch {
-            container.playlistRepository.saveQueueAsPlaylist(name, tracks)
+            val id = container.playlistRepository.saveQueueAsPlaylist(name, tracks)
+            when {
+                coverUri != null -> {
+                    container.playlistCoverManager.saveGalleryCover(id, coverUri)
+                        .onSuccess { savedUri -> container.playlistRepository.updatePlaylistArtwork(id, savedUri) }
+                }
+                autoGenerateCover -> {
+                    val artUrls = tracks.mapNotNull { it.artworkUrl }.distinct().shuffled().take(4)
+                    if (artUrls.isNotEmpty()) {
+                        container.playlistCoverManager.generateFourCoverCollage(id, artUrls)
+                            .onSuccess { collageUri -> container.playlistRepository.updatePlaylistArtwork(id, collageUri) }
+                    }
+                }
+            }
             _statusMessage.value = "Saved ${tracks.size} tracks to '$name'"
         }
     }

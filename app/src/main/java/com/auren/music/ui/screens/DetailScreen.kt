@@ -97,12 +97,12 @@ fun DetailScreen(
     onPickPlaylistGalleryCover: () -> Unit,
     onGeneratePlaylistCollage: () -> Unit,
     onResetPlaylistCover: () -> Unit,
+    onApplyLocalCoverUri: (android.net.Uri) -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     BackHandler(onBack = onBack)
     val extras = LocalAurenColors.current
     var showRename by remember { mutableStateOf(false) }
-    var showCoverSheet by remember { mutableStateOf(false) }
 
     Box(
         modifier = modifier
@@ -333,7 +333,7 @@ fun DetailScreen(
                         DetailTopBar(
                             onBack = onBack,
                             actions = {
-                                IconButton(onClick = { showRename = true }) { Icon(Icons.Filled.Edit, "Rename playlist") }
+                                IconButton(onClick = { showRename = true }) { Icon(Icons.Filled.Edit, "Edit playlist") }
                                 IconButton(onClick = onExportLocalPlaylist) { Icon(Icons.Filled.Download, "Export playlist JSON") }
                                 IconButton(onClick = {
                                     p.id.toLongOrNull()?.let(onDeleteLocalPlaylist)
@@ -342,34 +342,18 @@ fun DetailScreen(
                             },
                         )
                         Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                            Box(
+                            AurenArtwork(
+                                url = p.artworkUrl,
+                                contentDescription = p.name,
+                                cornerRadius = 20.dp,
                                 modifier = Modifier
-                                    .size(188.dp)
-                                    .clickable { showCoverSheet = true },
-                            ) {
-                                AurenArtwork(p.artworkUrl, p.name, Modifier.fillMaxSize(), cornerRadius = 16.dp)
-                                Surface(
-                                    shape = CircleShape,
-                                    color = MaterialTheme.colorScheme.background.copy(alpha = 0.85f),
-                                    modifier = Modifier
-                                        .align(Alignment.BottomEnd)
-                                        .padding(8.dp)
-                                        .size(38.dp),
-                                ) {
-                                    Box(contentAlignment = Alignment.Center) {
-                                        Icon(
-                                            imageVector = Icons.Filled.Image,
-                                            contentDescription = "Edit playlist cover",
-                                            tint = MaterialTheme.colorScheme.tertiary,
-                                            modifier = Modifier.size(18.dp),
-                                        )
-                                    }
-                                }
-                            }
-                            Spacer(Modifier.height(12.dp))
+                                    .size(196.dp)
+                                    .clickable { showRename = true },
+                            )
+                            Spacer(Modifier.height(14.dp))
                             Text(p.name, style = MaterialTheme.typography.headlineMedium)
                             Text("${tracks.size} tracks • Local Playlist", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            Spacer(Modifier.height(12.dp))
+                            Spacer(Modifier.height(14.dp))
                             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                                 Button(
                                     onClick = { tracks.firstOrNull()?.let { onPlayTrack(it, tracks) } },
@@ -386,12 +370,6 @@ fun DetailScreen(
                                     Spacer(Modifier.width(4.dp))
                                     Text("Shuffle")
                                 }
-                            }
-                            Spacer(Modifier.height(6.dp))
-                            androidx.compose.material3.TextButton(onClick = { showCoverSheet = true }) {
-                                Icon(Icons.Filled.GridView, null, modifier = Modifier.size(16.dp), tint = MaterialTheme.colorScheme.tertiary)
-                                Spacer(Modifier.width(6.dp))
-                                Text("Change cover art", color = MaterialTheme.colorScheme.tertiary)
                             }
                         }
                     }
@@ -418,78 +396,32 @@ fun DetailScreen(
                     }
                 }
                 if (showRename) {
-                    CreatePlaylistDialog(
-                        title = "Rename playlist",
+                    com.auren.music.ui.components.CreatePlaylistDialog(
+                        title = "Edit playlist",
                         initialName = p.name,
+                        initialCoverUrl = p.artworkUrl,
+                        showCoverControls = true,
+                        canAutoCollage = tracks.any { !it.artworkUrl.isNullOrBlank() },
                         onDismiss = { showRename = false },
                         onConfirm = { newName ->
                             showRename = false
-                            onRenameLocalPlaylist(newName)
+                            if (newName != p.name) onRenameLocalPlaylist(newName)
+                        },
+                        onConfirmWithCover = { newName, choice, uri ->
+                            showRename = false
+                            if (newName != p.name) onRenameLocalPlaylist(newName)
+                            when (choice) {
+                                com.auren.music.ui.components.PlaylistCoverChoice.CUSTOM_PHOTO -> {
+                                    if (uri != null) onApplyLocalCoverUri(uri)
+                                }
+                                com.auren.music.ui.components.PlaylistCoverChoice.AUTO_COLLAGE -> onGeneratePlaylistCollage()
+                                com.auren.music.ui.components.PlaylistCoverChoice.DEFAULT_LOGO -> onResetPlaylistCover()
+                                com.auren.music.ui.components.PlaylistCoverChoice.KEEP -> Unit
+                            }
                         },
                     )
                 }
-                if (showCoverSheet) {
-                    ModalBottomSheet(
-                        onDismissRequest = { showCoverSheet = false },
-                        containerColor = MaterialTheme.colorScheme.surfaceContainer,
-                    ) {
-                        Column(modifier = Modifier.padding(bottom = 28.dp)) {
-                            Text(
-                                text = "Playlist cover art",
-                                style = MaterialTheme.typography.titleLarge,
-                                modifier = Modifier.padding(horizontal = 20.dp, vertical = 10.dp),
-                            )
-                            CoverSheetRow(
-                                icon = Icons.Filled.Image,
-                                title = "Choose from gallery",
-                                subtitle = "Pick a photo with Android Photo Picker",
-                            ) {
-                                showCoverSheet = false
-                                onPickPlaylistGalleryCover()
-                            }
-                            CoverSheetRow(
-                                icon = Icons.Filled.GridView,
-                                title = "Generate 4-cover collage",
-                                subtitle = "Combine up to 4 track covers in this playlist",
-                            ) {
-                                showCoverSheet = false
-                                onGeneratePlaylistCollage()
-                            }
-                            CoverSheetRow(
-                                icon = Icons.Filled.RestartAlt,
-                                title = "Reset cover",
-                                subtitle = "Use default crimson monogram artwork",
-                            ) {
-                                showCoverSheet = false
-                                onResetPlaylistCover()
-                            }
-                        }
-                    }
-                }
             }
-        }
-    }
-}
-
-@Composable
-private fun CoverSheetRow(
-    icon: androidx.compose.ui.graphics.vector.ImageVector,
-    title: String,
-    subtitle: String,
-    onClick: () -> Unit,
-) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clickable(onClick = onClick)
-            .padding(horizontal = 20.dp, vertical = 14.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Icon(icon, title, tint = MaterialTheme.colorScheme.tertiary, modifier = Modifier.size(22.dp))
-        Spacer(Modifier.width(16.dp))
-        Column {
-            Text(title, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurface)
-            Text(subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
 }

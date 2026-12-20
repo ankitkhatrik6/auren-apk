@@ -1,7 +1,5 @@
 package com.auren.music.ui.screens
 
-import android.content.Intent
-import android.provider.Settings
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.animateColorAsState
@@ -17,7 +15,10 @@ import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
+import androidx.compose.foundation.basicMarquee
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
@@ -48,16 +49,14 @@ import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.QueueMusic
+import androidx.compose.material.icons.automirrored.rounded.PlaylistPlay
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.DeleteSweep
 import androidx.compose.material.icons.filled.DragHandle
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.FavoriteBorder
 import androidx.compose.material.icons.filled.FormatSize
-import androidx.compose.material.icons.filled.GraphicEq
 import androidx.compose.material.icons.filled.KeyboardArrowDown
-import androidx.compose.material.icons.filled.Lyrics
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
@@ -68,8 +67,10 @@ import androidx.compose.material.icons.filled.Save
 import androidx.compose.material.icons.filled.Shuffle
 import androidx.compose.material.icons.filled.SkipNext
 import androidx.compose.material.icons.filled.SkipPrevious
-import androidx.compose.material.icons.filled.SpeakerGroup
 import androidx.compose.material.icons.filled.WarningAmber
+import androidx.compose.material.icons.rounded.FormatQuote
+import androidx.compose.material.icons.rounded.Style
+import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -91,11 +92,14 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
@@ -115,6 +119,7 @@ import com.auren.music.playback.PlayerUiState
 import com.auren.music.ui.components.AurenArtwork
 import com.auren.music.ui.components.GlassControlPill
 import com.auren.music.ui.components.LiquidGlassSurface
+import com.auren.music.ui.components.PlayerArtworkStyleSheet
 import com.auren.music.ui.components.PlayerEqualizerSheet
 import com.auren.music.ui.components.WaveProgressSlider
 import com.auren.music.ui.components.aurenPressScale
@@ -132,6 +137,7 @@ import kotlin.math.roundToInt
 
 private enum class PlayerViewMode { ARTWORK, LYRICS, QUEUE }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun PlayerScreen(
     state: PlayerUiState,
@@ -147,6 +153,7 @@ fun PlayerScreen(
     onSetEqualizerEnabled: (Boolean) -> Unit,
     onSetEqualizerPreset: (String) -> Unit,
     onSetEqualizerCustomBands: (List<Float>) -> Unit = {},
+    onSetArtworkStyle: (PlayerArtworkStyle) -> Unit = {},
     onDismiss: () -> Unit,
     onTogglePlayPause: () -> Unit,
     onNext: () -> Unit,
@@ -167,7 +174,6 @@ fun PlayerScreen(
     modifier: Modifier = Modifier,
 ) {
     BackHandler(onBack = onDismiss)
-    val context = LocalContext.current
     val extras = LocalAurenColors.current
     val reducedMotion = LocalReducedMotion.current
     val track = state.currentTrack ?: return
@@ -176,6 +182,7 @@ fun PlayerScreen(
         mutableStateOf(if (startInQueue) PlayerViewMode.QUEUE else PlayerViewMode.ARTWORK)
     }
     var showEqSheet by remember { mutableStateOf(false) }
+    var showStyleSheet by remember { mutableStateOf(false) }
     var dragOffsetY by remember { mutableFloatStateOf(0f) }
 
     val colorAnimDur = if (reducedMotion) 120 else AurenMotion.ColorTransitionMs
@@ -277,7 +284,11 @@ fun PlayerScreen(
                         style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Medium),
                         color = AurenTextPrimary,
                         maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.basicMarquee(
+                            iterations = Int.MAX_VALUE,
+                            initialDelayMillis = 1400,
+                            velocity = 36.dp,
+                        ),
                     )
                 }
                 IconButton(
@@ -393,7 +404,11 @@ fun PlayerScreen(
                             style = AurenEditorialType.serifHeadline.copy(fontSize = 26.sp, lineHeight = 31.sp),
                             color = AurenTextPrimary,
                             maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.basicMarquee(
+                                iterations = Int.MAX_VALUE,
+                                initialDelayMillis = 1400,
+                                velocity = 36.dp,
+                            ),
                         )
                         Spacer(Modifier.height(2.dp))
                         Text(
@@ -551,10 +566,10 @@ fun PlayerScreen(
                             modifier = Modifier.testTag("player_lyrics_toggle"),
                         ) {
                             Icon(
-                                Icons.Filled.Lyrics,
+                                Icons.Rounded.FormatQuote,
                                 contentDescription = stringResource(R.string.cd_lyrics),
                                 tint = if (mode == PlayerViewMode.LYRICS) accentColor else AurenTextSecondary,
-                                modifier = Modifier.size(21.dp),
+                                modifier = Modifier.size(23.dp),
                             )
                         }
                         IconButton(
@@ -564,10 +579,10 @@ fun PlayerScreen(
                             modifier = Modifier.testTag("player_queue_toggle"),
                         ) {
                             Icon(
-                                Icons.AutoMirrored.Filled.QueueMusic,
+                                Icons.AutoMirrored.Rounded.PlaylistPlay,
                                 contentDescription = stringResource(R.string.cd_queue),
                                 tint = if (mode == PlayerViewMode.QUEUE) accentColor else AurenTextSecondary,
-                                modifier = Modifier.size(21.dp),
+                                modifier = Modifier.size(25.dp),
                             )
                         }
                         IconButton(
@@ -575,26 +590,20 @@ fun PlayerScreen(
                             modifier = Modifier.testTag("player_eq_button"),
                         ) {
                             Icon(
-                                Icons.Filled.GraphicEq,
+                                Icons.Rounded.Tune,
                                 contentDescription = "Equalizer",
                                 tint = if (equalizerEnabled) accentColor else AurenTextSecondary,
                                 modifier = Modifier.size(21.dp),
                             )
                         }
                         IconButton(
-                            onClick = {
-                                runCatching {
-                                    context.startActivity(Intent("com.android.settings.panel.action.VOLUME"))
-                                }.onFailure {
-                                    runCatching { context.startActivity(Intent(Settings.ACTION_SOUND_SETTINGS)) }
-                                }
-                            },
-                            modifier = Modifier.testTag("player_output_button"),
+                            onClick = { showStyleSheet = true },
+                            modifier = Modifier.testTag("player_style_button"),
                         ) {
                             Icon(
-                                Icons.Filled.SpeakerGroup,
-                                contentDescription = stringResource(R.string.cd_audio_output),
-                                tint = AurenTextSecondary,
+                                Icons.Rounded.Style,
+                                contentDescription = "Artwork style",
+                                tint = if (artworkStyle != PlayerArtworkStyle.FULL) accentColor else AurenTextSecondary,
                                 modifier = Modifier.size(21.dp),
                             )
                         }
@@ -614,6 +623,15 @@ fun PlayerScreen(
             onSelectPreset = onSetEqualizerPreset,
             onChangeCustomBands = onSetEqualizerCustomBands,
             onDismiss = { showEqSheet = false },
+        )
+    }
+
+    if (showStyleSheet) {
+        PlayerArtworkStyleSheet(
+            selected = artworkStyle,
+            accentColor = accentColor,
+            onSelect = onSetArtworkStyle,
+            onDismiss = { showStyleSheet = false },
         )
     }
 }
@@ -736,13 +754,16 @@ private fun StyledArtworkFrame(
     isPlaying: Boolean,
     accentColor: Color,
 ) {
-    val vinylSpin = if (style == PlayerArtworkStyle.VINYL && isPlaying) {
-        val transition = rememberInfiniteTransition(label = "vinyl_spin")
+    val spinDeg = if ((style == PlayerArtworkStyle.VINYL || style == PlayerArtworkStyle.CASSETTE) && isPlaying) {
+        val transition = rememberInfiniteTransition(label = "artwork_spin")
         val deg by transition.animateFloat(
             initialValue = 0f,
             targetValue = 360f,
-            animationSpec = infiniteRepeatable(tween(24_000, easing = LinearEasing), RepeatMode.Restart),
-            label = "vinyl_deg",
+            animationSpec = infiniteRepeatable(
+                tween(if (style == PlayerArtworkStyle.VINYL) 20_000 else 6_000, easing = LinearEasing),
+                RepeatMode.Restart,
+            ),
+            label = "artwork_spin_deg",
         )
         deg
     } else 0f
@@ -751,47 +772,317 @@ private fun StyledArtworkFrame(
         PlayerArtworkStyle.VINYL -> {
             Box(
                 modifier = Modifier
-                    .fillMaxSize(0.92f)
-                    .graphicsLayer { rotationZ = vinylSpin }
-                    .shadow(24.dp, CircleShape, ambientColor = accentColor.copy(alpha = 0.3f))
-                    .clip(CircleShape)
-                    .background(Color(0xFF101014))
-                    .border(2.dp, Color.White.copy(alpha = 0.12f), CircleShape),
+                    .fillMaxSize(0.94f)
+                    .shadow(28.dp, CircleShape, ambientColor = accentColor.copy(alpha = 0.35f), spotColor = Color.Black)
+                    .clip(CircleShape),
                 contentAlignment = Alignment.Center,
             ) {
-                AurenArtwork(
-                    url = url,
-                    contentDescription = title,
-                    isCircular = true,
-                    targetSizePx = 720,
-                    modifier = Modifier.fillMaxSize(0.76f),
-                )
+                // Grooved vinyl platter & metallic sheen rotating smoothly
                 Box(
                     modifier = Modifier
-                        .size(22.dp)
-                        .clip(CircleShape)
-                        .background(Color(0xFF0A0A0D))
-                        .border(1.5.dp, Color.White.copy(alpha = 0.28f), CircleShape)
-                )
+                        .fillMaxSize()
+                        .graphicsLayer { rotationZ = spinDeg },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Canvas(modifier = Modifier.fillMaxSize()) {
+                        val r = size.minDimension / 2f
+                        val c = Offset(size.width / 2f, size.height / 2f)
+                        drawCircle(
+                            brush = Brush.radialGradient(
+                                colors = listOf(Color(0xFF0A0A0D), Color(0xFF15151B), Color(0xFF0B0B0E)),
+                                center = c,
+                                radius = r,
+                            ),
+                            radius = r,
+                            center = c,
+                        )
+                        // Subtle light reflection wedges across grooves
+                        drawCircle(
+                            brush = Brush.sweepGradient(
+                                colors = listOf(
+                                    Color.Transparent,
+                                    Color.White.copy(alpha = 0.11f),
+                                    Color.Transparent,
+                                    Color.Transparent,
+                                    Color.White.copy(alpha = 0.08f),
+                                    Color.Transparent,
+                                ),
+                                center = c,
+                            ),
+                            radius = r * 0.98f,
+                            center = c,
+                        )
+                        // Concentric micro-grooves
+                        var frac = 0.59f
+                        while (frac < 0.975f) {
+                            val alpha = if (((frac * 100f).toInt() % 3) == 0) 0.085f else 0.04f
+                            drawCircle(
+                                color = Color.White.copy(alpha = alpha),
+                                radius = r * frac,
+                                center = c,
+                                style = Stroke(width = 1.dp.toPx() * 0.65f),
+                            )
+                            frac += 0.022f
+                        }
+                        // Outer bevel lip
+                        drawCircle(
+                            color = Color.White.copy(alpha = 0.18f),
+                            radius = r - 1.dp.toPx(),
+                            center = c,
+                            style = Stroke(width = 1.5.dp.toPx()),
+                        )
+                    }
+                    // Center record label with cover artwork
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize(0.56f)
+                            .clip(CircleShape)
+                            .border(1.5.dp, Color.White.copy(alpha = 0.22f), CircleShape),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        AurenArtwork(
+                            url = url,
+                            contentDescription = title,
+                            isCircular = true,
+                            targetSizePx = 640,
+                            modifier = Modifier.fillMaxSize(),
+                        )
+                    }
+                    // Metallic spindle ring & center hole
+                    Box(
+                        modifier = Modifier
+                            .size(26.dp)
+                            .clip(CircleShape)
+                            .background(Color(0xFF0A0A0D))
+                            .border(
+                                2.dp,
+                                Brush.linearGradient(
+                                    listOf(Color(0xFFE6E6EA), Color(0xFF6B6B76), Color(0xFFC4C4CC))
+                                ),
+                                CircleShape,
+                            )
+                    )
+                }
             }
         }
         PlayerArtworkStyle.FRAMED -> {
-            LiquidGlassSurface(
-                modifier = Modifier.fillMaxSize(),
-                shape = RoundedCornerShape(28.dp),
-                tintAlpha = 0.10f,
-                baseAlpha = 0.65f,
-                enableBlur = false,
+            // Vintage gallery frame: warm antique bronze/wood outer bezel + cream matte + museum hairline
+            Box(
+                modifier = Modifier
+                    .fillMaxSize(0.95f)
+                    .shadow(30.dp, RoundedCornerShape(10.dp), ambientColor = Color.Black.copy(alpha = 0.85f), spotColor = Color.Black)
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(
+                        Brush.linearGradient(
+                            colors = listOf(Color(0xFF7B5B3B), Color(0xFF4B331F), Color(0xFF8C6944), Color(0xFF3E2918))
+                        )
+                    )
+                    .padding(11.dp),
+                contentAlignment = Alignment.Center,
             ) {
-                AurenArtwork(
-                    url = url,
-                    contentDescription = title,
-                    cornerRadius = 20.dp,
-                    targetSizePx = 720,
+                // Fine inner gilt fillet
+                Box(
                     modifier = Modifier
                         .fillMaxSize()
-                        .padding(12.dp),
-                )
+                        .clip(RoundedCornerShape(3.dp))
+                        .background(Color(0xFFD5B57A).copy(alpha = 0.55f))
+                        .padding(1.5.dp)
+                        .clip(RoundedCornerShape(2.dp))
+                        .background(Color(0xFFEDE6D6))
+                        .padding(16.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .border(1.dp, Color(0xFF2B2118).copy(alpha = 0.28f), RoundedCornerShape(1.dp))
+                            .padding(1.dp),
+                    ) {
+                        AurenArtwork(
+                            url = url,
+                            contentDescription = title,
+                            cornerRadius = 1.dp,
+                            targetSizePx = 640,
+                            modifier = Modifier.fillMaxSize(),
+                        )
+                    }
+                }
+            }
+        }
+        PlayerArtworkStyle.GLASS -> {
+            // Frosted Liquid Glass floating bezel with thin specular edge highlight
+            LiquidGlassSurface(
+                modifier = Modifier
+                    .fillMaxSize(0.96f)
+                    .shadow(26.dp, RoundedCornerShape(30.dp), ambientColor = accentColor.copy(alpha = 0.35f)),
+                shape = RoundedCornerShape(30.dp),
+                tintAlpha = 0.14f,
+                baseAlpha = 0.48f,
+                enableBlur = false,
+            ) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .border(
+                            1.dp,
+                            Brush.linearGradient(
+                                listOf(
+                                    Color.White.copy(alpha = 0.42f),
+                                    Color.White.copy(alpha = 0.08f),
+                                    accentColor.copy(alpha = 0.32f),
+                                )
+                            ),
+                            RoundedCornerShape(30.dp),
+                        )
+                        .padding(14.dp),
+                ) {
+                    AurenArtwork(
+                        url = url,
+                        contentDescription = title,
+                        cornerRadius = 20.dp,
+                        targetSizePx = 640,
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                }
+            }
+        }
+        PlayerArtworkStyle.CASSETTE -> {
+            // Sculpted analog cassette deck housing with spinning reels and artwork label window
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth(0.98f)
+                    .aspectRatio(1.22f)
+                    .shadow(26.dp, RoundedCornerShape(18.dp), ambientColor = accentColor.copy(alpha = 0.26f), spotColor = Color.Black)
+                    .clip(RoundedCornerShape(18.dp))
+                    .background(
+                        Brush.verticalGradient(
+                            listOf(Color(0xFF282830), Color(0xFF17171C), Color(0xFF0F0F13))
+                        )
+                    )
+                    .border(1.2.dp, Color.White.copy(alpha = 0.16f), RoundedCornerShape(18.dp))
+                    .padding(14.dp),
+            ) {
+                Column(modifier = Modifier.fillMaxSize(), verticalArrangement = Arrangement.SpaceBetween) {
+                    // Top artwork label strip
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .weight(1f)
+                            .clip(RoundedCornerShape(10.dp))
+                            .border(1.dp, Color.White.copy(alpha = 0.18f), RoundedCornerShape(10.dp)),
+                    ) {
+                        AurenArtwork(
+                            url = url,
+                            contentDescription = title,
+                            cornerRadius = 10.dp,
+                            targetSizePx = 640,
+                            modifier = Modifier.fillMaxSize(),
+                        )
+                        Box(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .background(
+                                    Brush.verticalGradient(
+                                        listOf(Color.Black.copy(alpha = 0.12f), Color.Black.copy(alpha = 0.62f))
+                                    )
+                                )
+                        )
+                        Row(
+                            modifier = Modifier
+                                .align(Alignment.BottomStart)
+                                .fillMaxWidth()
+                                .padding(horizontal = 12.dp, vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                        ) {
+                            Text(
+                                text = "SIDE A  •  AUREN",
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    letterSpacing = 1.4.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                ),
+                                color = Color.White.copy(alpha = 0.85f),
+                            )
+                            Text(
+                                text = "90 MIN",
+                                style = AurenEditorialType.tabularMeta.copy(fontSize = 10.sp),
+                                color = accentColor.copy(alpha = 0.92f),
+                            )
+                        }
+                    }
+
+                    Spacer(Modifier.height(10.dp))
+
+                    // Tape reel window
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(64.dp)
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(Color(0xFF0A0A0D))
+                            .border(1.dp, Color.White.copy(alpha = 0.14f), RoundedCornerShape(12.dp)),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Canvas(modifier = Modifier.fillMaxSize()) {
+                            val cy = size.height / 2f
+                            val leftCx = size.width * 0.28f
+                            val rightCx = size.width * 0.72f
+                            val reelR = size.height * 0.34f
+                            // Tape bar connecting reels
+                            drawRoundRect(
+                                color = Color(0xFF221E1A),
+                                topLeft = Offset(leftCx, cy - reelR * 0.48f),
+                                size = Size(rightCx - leftCx, reelR * 0.96f),
+                                cornerRadius = CornerRadius(4f, 4f),
+                            )
+                            listOf(leftCx, rightCx).forEach { cx ->
+                                // Magnetic spool ring
+                                drawCircle(Color(0xFF2D2722), reelR * 1.15f, Offset(cx, cy))
+                                // White inner hub
+                                drawCircle(Color(0xFFECECF0), reelR * 0.68f, Offset(cx, cy))
+                                // Rotating spokes
+                                for (k in 0 until 6) {
+                                    val ang = Math.toRadians((spinDeg + k * 60f).toDouble())
+                                    val x1 = cx + (kotlin.math.cos(ang) * reelR * 0.26f).toFloat()
+                                    val y1 = cy + (kotlin.math.sin(ang) * reelR * 0.26f).toFloat()
+                                    val x2 = cx + (kotlin.math.cos(ang) * reelR * 0.66f).toFloat()
+                                    val y2 = cy + (kotlin.math.sin(ang) * reelR * 0.66f).toFloat()
+                                    drawLine(Color(0xFF141418), Offset(x1, y1), Offset(x2, y2), strokeWidth = 2.2.dp.toPx())
+                                }
+                                drawCircle(Color(0xFF0A0A0D), reelR * 0.28f, Offset(cx, cy))
+                            }
+                        }
+                    }
+
+                    Spacer(Modifier.height(8.dp))
+
+                    // Bottom magnetic housing bar with corner screws
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(14.dp)
+                            .padding(horizontal = 8.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Box(
+                            Modifier
+                                .size(7.dp)
+                                .clip(CircleShape)
+                                .background(Color(0xFF4A4A55))
+                        )
+                        Row(horizontalArrangement = Arrangement.spacedBy(18.dp)) {
+                            Box(Modifier.size(8.dp, 6.dp).clip(RoundedCornerShape(2.dp)).background(Color(0xFF070709)))
+                            Box(Modifier.size(8.dp, 6.dp).clip(RoundedCornerShape(2.dp)).background(Color(0xFF070709)))
+                        }
+                        Box(
+                            Modifier
+                                .size(7.dp)
+                                .clip(CircleShape)
+                                .background(Color(0xFF4A4A55))
+                        )
+                    }
+                }
             }
         }
         PlayerArtworkStyle.FULL -> {
@@ -799,7 +1090,7 @@ private fun StyledArtworkFrame(
                 url = url,
                 contentDescription = title,
                 cornerRadius = 24.dp,
-                targetSizePx = 720,
+                targetSizePx = 640,
                 modifier = Modifier
                     .fillMaxSize()
                     .shadow(26.dp, RoundedCornerShape(24.dp), ambientColor = accentColor.copy(alpha = 0.32f)),
@@ -950,7 +1241,7 @@ private fun AmbientLyricsBody(
                     verticalArrangement = Arrangement.Center,
                     horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
-                    Icon(Icons.Filled.Lyrics, null, tint = AurenTextMuted, modifier = Modifier.size(40.dp))
+                    Icon(Icons.Rounded.FormatQuote, null, tint = AurenTextMuted, modifier = Modifier.size(40.dp))
                     Spacer(Modifier.height(14.dp))
                     Text("No lyrics available", style = AurenEditorialType.serifSection, color = AurenTextPrimary)
                     Spacer(Modifier.height(6.dp))

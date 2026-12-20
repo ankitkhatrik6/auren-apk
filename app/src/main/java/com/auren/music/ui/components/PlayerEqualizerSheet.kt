@@ -6,12 +6,16 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBars
@@ -24,15 +28,12 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Check
-import androidx.compose.material.icons.filled.GraphicEq
-import androidx.compose.material.icons.filled.RestartAlt
+import androidx.compose.material.icons.rounded.RestartAlt
+import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.Slider
-import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
@@ -53,6 +54,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -62,7 +65,12 @@ import com.auren.music.ui.theme.AurenEditorialType
 import com.auren.music.ui.theme.AurenTextMuted
 import com.auren.music.ui.theme.AurenTextPrimary
 import com.auren.music.ui.theme.AurenTextSecondary
+import kotlin.math.roundToInt
 
+/**
+ * Studio-grade vertical Equalizer sheet with live cubic frequency response curve,
+ * precision vertical drag/tap faders (60 Hz - 14 kHz), tabular dB readouts, and preset strip.
+ */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun PlayerEqualizerSheet(
@@ -75,7 +83,6 @@ fun PlayerEqualizerSheet(
     onChangeCustomBands: (List<Float>) -> Unit,
     onDismiss: () -> Unit,
 ) {
-    // Track live dragged slider positions smoothly without waiting on DataStore round-trips
     val resolvedPresetBands = remember(selectedPreset, customBands) {
         if (selectedPreset.equals(EqualizerBridge.CUSTOM_PRESET, ignoreCase = true)) {
             EqualizerBridge.clampBands(customBands)
@@ -85,10 +92,16 @@ fun PlayerEqualizerSheet(
     }
     var liveBands by remember(selectedPreset, customBands) { mutableStateOf(resolvedPresetBands) }
 
+    val activeTint by animateColorAsState(
+        targetValue = if (equalizerEnabled) accentColor else Color(0xFF6B6B74),
+        animationSpec = tween(220),
+        label = "eq_tint",
+    )
+
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-        containerColor = Color(0xFF121216),
+        containerColor = Color(0xFF0E0E12),
         contentColor = AurenTextPrimary,
         shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
     ) {
@@ -97,10 +110,11 @@ fun PlayerEqualizerSheet(
                 .fillMaxWidth()
                 .verticalScroll(rememberScrollState())
                 .windowInsetsPadding(WindowInsets.navigationBars)
-                .padding(horizontal = 22.dp)
-                .padding(bottom = 26.dp),
+                .padding(horizontal = 20.dp)
+                .padding(bottom = 26.dp)
+                .testTag("eq_sheet_root"),
         ) {
-            // Header
+            // Studio header
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
@@ -112,240 +126,176 @@ fun PlayerEqualizerSheet(
                 ) {
                     Box(
                         modifier = Modifier
-                            .size(42.dp)
-                            .clip(CircleShape)
-                            .background(accentColor.copy(alpha = 0.16f)),
+                            .size(40.dp)
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(activeTint.copy(alpha = 0.14f))
+                            .border(0.75.dp, activeTint.copy(alpha = 0.35f), RoundedCornerShape(12.dp)),
                         contentAlignment = Alignment.Center,
                     ) {
                         Icon(
-                            Icons.Filled.GraphicEq,
+                            Icons.Rounded.Tune,
                             contentDescription = null,
-                            tint = accentColor,
-                            modifier = Modifier.size(22.dp),
+                            tint = activeTint,
+                            modifier = Modifier.size(20.dp),
                         )
                     }
                     Column {
                         Text("Equalizer", style = AurenEditorialType.serifSection, color = AurenTextPrimary)
                         Text(
-                            if (equalizerEnabled) "$selectedPreset profile active" else "Bypassed • Flat response",
+                            if (equalizerEnabled) "$selectedPreset • 5-band console" else "Bypassed",
                             style = MaterialTheme.typography.bodySmall,
                             color = AurenTextSecondary,
                         )
                     }
                 }
-                Switch(
-                    checked = equalizerEnabled,
-                    onCheckedChange = onToggleEnabled,
-                    colors = SwitchDefaults.colors(
-                        checkedThumbColor = Color(0xFF0A0A0B),
-                        checkedTrackColor = accentColor,
-                        uncheckedTrackColor = Color(0xFF26262C),
-                        uncheckedThumbColor = AurenTextSecondary,
-                    ),
-                    modifier = Modifier.testTag("eq_sheet_toggle"),
-                )
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(48.dp)
+                            .clip(CircleShape)
+                            .clickable {
+                                val flat = listOf(0f, 0f, 0f, 0f, 0f)
+                                liveBands = flat
+                                onSelectPreset("Flat")
+                                onChangeCustomBands(flat)
+                            }
+                            .testTag("eq_reset_button"),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(
+                            Icons.Rounded.RestartAlt,
+                            contentDescription = "Reset equalizer",
+                            tint = AurenTextSecondary,
+                            modifier = Modifier.size(20.dp),
+                        )
+                    }
+                    Switch(
+                        checked = equalizerEnabled,
+                        onCheckedChange = onToggleEnabled,
+                        colors = SwitchDefaults.colors(
+                            checkedThumbColor = Color(0xFF0A0A0B),
+                            checkedTrackColor = accentColor,
+                            uncheckedThumbColor = AurenTextSecondary,
+                            uncheckedTrackColor = Color(0xFF23232A),
+                        ),
+                        modifier = Modifier.testTag("eq_enable_switch"),
+                    )
+                }
             }
 
             Spacer(Modifier.height(16.dp))
 
-            // Live 5-band frequency response preview
-            LiquidGlassSurface(
+            // Live smooth frequency response curve display
+            Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(96.dp),
-                shape = RoundedCornerShape(18.dp),
-                tintAlpha = if (equalizerEnabled) 0.10f else 0.02f,
-                baseAlpha = 0.80f,
-                enableBlur = false,
+                    .height(124.dp)
+                    .clip(RoundedCornerShape(20.dp))
+                    .background(Color(0xFF141419))
+                    .border(0.75.dp, Color.White.copy(alpha = 0.08f), RoundedCornerShape(20.dp))
+                    .padding(horizontal = 14.dp, vertical = 12.dp),
             ) {
-                EqualizerContourPreview(
-                    bands = if (equalizerEnabled) liveBands else listOf(0f, 0f, 0f, 0f, 0f),
-                    accentColor = if (equalizerEnabled) accentColor else Color.White.copy(alpha = 0.28f),
+                Column(
+                    modifier = Modifier.align(Alignment.CenterStart),
+                    verticalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    Text("+15", style = AurenEditorialType.tabularMeta.copy(fontSize = 9.sp), color = AurenTextMuted)
+                    Spacer(Modifier.weight(1f))
+                    Text("0", style = AurenEditorialType.tabularMeta.copy(fontSize = 9.sp), color = AurenTextMuted)
+                    Spacer(Modifier.weight(1f))
+                    Text("-15", style = AurenEditorialType.tabularMeta.copy(fontSize = 9.sp), color = AurenTextMuted)
+                }
+                StudioCurveCanvas(
+                    bands = liveBands,
+                    tint = activeTint,
                     modifier = Modifier
-                        .fillMaxWidth()
-                        .height(96.dp)
-                        .padding(horizontal = 24.dp, vertical = 14.dp),
+                        .fillMaxSize()
+                        .padding(start = 26.dp, end = 6.dp, top = 4.dp, bottom = 4.dp),
                 )
             }
 
             Spacer(Modifier.height(18.dp))
 
-            // Presets
-            Text(
-                "Presets",
-                style = MaterialTheme.typography.labelMedium.copy(letterSpacing = 1.1.sp),
-                color = AurenTextSecondary,
-            )
-            Spacer(Modifier.height(10.dp))
-
-            val presets = EqualizerBridge.availablePresets + EqualizerBridge.CUSTOM_PRESET
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                presets.chunked(3).forEach { rowItems ->
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        rowItems.forEach { preset ->
-                            val isSelected = equalizerEnabled && (
-                                selectedPreset.equals(preset, ignoreCase = true) ||
-                                    (preset == "Warmth" && selectedPreset.equals("Crimson Warmth", ignoreCase = true))
-                                )
-                            val bg by animateColorAsState(
-                                targetValue = if (isSelected) accentColor.copy(alpha = 0.20f) else Color(0xFF1A1A20),
-                                animationSpec = tween(160),
-                                label = "eq_preset_bg",
-                            )
-                            val borderColor by animateColorAsState(
-                                targetValue = if (isSelected) accentColor.copy(alpha = 0.65f) else Color.White.copy(alpha = 0.09f),
-                                animationSpec = tween(160),
-                                label = "eq_preset_border",
-                            )
-                            Row(
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .height(48.dp)
-                                    .clip(RoundedCornerShape(14.dp))
-                                    .background(bg)
-                                    .border(0.75.dp, borderColor, RoundedCornerShape(14.dp))
-                                    .clickable {
-                                        if (!equalizerEnabled) onToggleEnabled(true)
-                                        if (preset == EqualizerBridge.CUSTOM_PRESET) {
-                                            liveBands = EqualizerBridge.clampBands(customBands)
-                                            onChangeCustomBands(liveBands)
-                                        } else {
-                                            liveBands = EqualizerBridge.presetBands(preset)
-                                            onSelectPreset(preset)
-                                        }
-                                    }
-                                    .padding(horizontal = 10.dp)
-                                    .testTag("eq_preset_${preset.lowercase().replace(" ", "_")}"),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.Center,
-                            ) {
-                                if (isSelected) {
-                                    Icon(
-                                        Icons.Filled.Check,
-                                        contentDescription = null,
-                                        tint = accentColor,
-                                        modifier = Modifier.size(14.dp),
-                                    )
-                                    Spacer(Modifier.width(4.dp))
+            // Horizontal preset pill strip
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                val allPresets = remember { EqualizerBridge.availablePresets + EqualizerBridge.CUSTOM_PRESET }
+                allPresets.forEach { preset ->
+                    val isSelected = selectedPreset.equals(preset, ignoreCase = true)
+                    GlassControlPill(
+                        selected = isSelected && equalizerEnabled,
+                        modifier = Modifier
+                            .height(48.dp)
+                            .clickable {
+                                if (!equalizerEnabled) onToggleEnabled(true)
+                                onSelectPreset(preset)
+                                liveBands = if (preset == EqualizerBridge.CUSTOM_PRESET) {
+                                    EqualizerBridge.clampBands(customBands)
+                                } else {
+                                    EqualizerBridge.presetBands(preset)
                                 }
-                                Text(
-                                    text = preset,
-                                    style = MaterialTheme.typography.labelMedium.copy(
-                                        fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium,
-                                        fontSize = 12.sp,
-                                    ),
-                                    color = if (isSelected) AurenTextPrimary else AurenTextSecondary,
-                                    maxLines = 1,
-                                )
                             }
+                            .testTag("eq_preset_${preset.lowercase().replace(" ", "_")}"),
+                    ) {
+                        Box(
+                            modifier = Modifier.padding(horizontal = 16.dp),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Text(
+                                text = preset,
+                                style = MaterialTheme.typography.labelLarge.copy(
+                                    fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium,
+                                ),
+                                color = if (isSelected && equalizerEnabled) AurenTextPrimary else AurenTextSecondary,
+                                maxLines = 1,
+                            )
                         }
-                        repeat(3 - rowItems.size) { Spacer(Modifier.weight(1f)) }
                     }
                 }
             }
 
             Spacer(Modifier.height(20.dp))
 
-            // Manual 5-band sliders
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween,
-            ) {
-                Text(
-                    "Manual 5-band EQ",
-                    style = MaterialTheme.typography.labelMedium.copy(letterSpacing = 1.1.sp),
-                    color = AurenTextSecondary,
-                )
-                GlassControlPill(
-                    modifier = Modifier
-                        .height(48.dp)
-                        .clickable {
-                            val flat = listOf(0f, 0f, 0f, 0f, 0f)
-                            liveBands = flat
-                            onSelectPreset("Flat")
-                        }
-                        .testTag("eq_reset_button"),
-                ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 14.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(5.dp),
-                    ) {
-                        Icon(
-                            Icons.Filled.RestartAlt,
-                            contentDescription = "Reset equalizer to flat",
-                            tint = AurenTextSecondary,
-                            modifier = Modifier.size(15.dp),
-                        )
-                        Text(
-                            "Reset",
-                            style = MaterialTheme.typography.labelMedium,
-                            color = AurenTextSecondary,
-                        )
-                    }
-                }
-            }
-
-            Spacer(Modifier.height(6.dp))
-
-            Column(
+            // Studio 5-band vertical fader console
+            Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clip(RoundedCornerShape(18.dp))
-                    .background(Color(0xFF17171C))
-                    .border(0.75.dp, Color.White.copy(alpha = 0.08f), RoundedCornerShape(18.dp))
-                    .padding(horizontal = 14.dp, vertical = 10.dp),
-                verticalArrangement = Arrangement.spacedBy(2.dp),
+                    .clip(RoundedCornerShape(22.dp))
+                    .background(Color(0xFF141419))
+                    .border(0.75.dp, Color.White.copy(alpha = 0.08f), RoundedCornerShape(22.dp))
+                    .padding(horizontal = 10.dp, vertical = 18.dp),
             ) {
-                EqualizerBridge.bandLabels.forEachIndexed { idx, freq ->
-                    val bandVal = liveBands.getOrElse(idx) { 0f }
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Text(
-                            text = freq,
-                            style = AurenEditorialType.tabularMeta.copy(
-                                fontSize = 12.sp,
-                                fontWeight = FontWeight.Medium,
-                            ),
-                            color = AurenTextSecondary,
-                            modifier = Modifier.width(56.dp),
-                        )
-                        Slider(
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceEvenly,
+                ) {
+                    val labels = EqualizerBridge.bandLabels
+                    liveBands.forEachIndexed { idx, bandVal ->
+                        StudioVerticalFader(
+                            label = labels.getOrElse(idx) { "B${idx + 1}" },
                             value = bandVal,
-                            onValueChange = { next ->
-                                val updated = liveBands.toMutableList()
-                                while (updated.size < 5) updated.add(0f)
-                                updated[idx] = next.coerceIn(-1f, 1f)
-                                liveBands = updated
+                            enabled = equalizerEnabled,
+                            accentColor = activeTint,
+                            onValueChange = { updated ->
+                                val next = liveBands.toMutableList().also { it[idx] = updated }
+                                liveBands = next
                                 if (!equalizerEnabled) onToggleEnabled(true)
-                                EqualizerBridge.setCustomBands(updated)
+                                EqualizerBridge.setCustomBands(next)
                             },
                             onValueChangeFinished = {
-                                if (!equalizerEnabled) onToggleEnabled(true)
+                                onSelectPreset(EqualizerBridge.CUSTOM_PRESET)
                                 onChangeCustomBands(liveBands)
                             },
-                            valueRange = -1f..1f,
-                            colors = SliderDefaults.colors(
-                                thumbColor = if (equalizerEnabled) AurenTextPrimary else AurenTextMuted,
-                                activeTrackColor = if (equalizerEnabled) accentColor else Color.White.copy(alpha = 0.25f),
-                                inactiveTrackColor = Color.White.copy(alpha = 0.10f),
-                            ),
                             modifier = Modifier
                                 .weight(1f)
                                 .testTag("eq_band_slider_$idx"),
-                        )
-                        Text(
-                            text = EqualizerBridge.formatDb(bandVal),
-                            style = AurenEditorialType.tabularMeta.copy(fontSize = 11.sp),
-                            color = if (equalizerEnabled) accentColor else AurenTextMuted,
-                            modifier = Modifier.width(50.dp),
-                            textAlign = androidx.compose.ui.text.style.TextAlign.End,
                         )
                     }
                 }
@@ -355,63 +305,205 @@ fun PlayerEqualizerSheet(
 }
 
 @Composable
-private fun EqualizerContourPreview(
+private fun StudioCurveCanvas(
     bands: List<Float>,
-    accentColor: Color,
+    tint: Color,
     modifier: Modifier = Modifier,
 ) {
-    val safe = EqualizerBridge.clampBands(bands)
-
     Canvas(modifier = modifier) {
-        val barCount = safe.size
-        val slotW = size.width / barCount
-        val barW = (slotW * 0.20f).coerceAtLeast(6.dp.toPx())
-        val midY = size.height / 2f
+        val w = size.width
+        val h = size.height
+        val midY = h / 2f
 
-        // Zero-dB center guide hairline
-        drawLine(
-            color = Color.White.copy(alpha = 0.12f),
-            start = Offset(0f, midY),
-            end = Offset(size.width, midY),
-            strokeWidth = 1.dp.toPx(),
-        )
-
-        val curvePath = Path()
-        safe.forEachIndexed { idx, level ->
-            val centerX = slotW * idx + slotW / 2f
-            val normalizedHeight = ((level + 1f) / 2f).coerceIn(0.06f, 1f)
-            val y = size.height * (1f - normalizedHeight)
-
-            drawRoundRect(
-                color = Color.White.copy(alpha = 0.06f),
-                topLeft = Offset(centerX - barW / 2f, 0f),
-                size = Size(barW, size.height),
-                cornerRadius = CornerRadius(barW / 2f, barW / 2f),
+        // Subtle horizontal reference grid lines (+15, 0, -15 dB)
+        listOf(0.08f, 0.5f, 0.92f).forEachIndexed { i, frac ->
+            val y = h * frac
+            drawLine(
+                color = Color.White.copy(alpha = if (i == 1) 0.16f else 0.06f),
+                start = Offset(0f, y),
+                end = Offset(w, y),
+                strokeWidth = if (i == 1) 1.5f else 1f,
             )
-            drawRoundRect(
-                brush = Brush.verticalGradient(
-                    colors = listOf(accentColor, accentColor.copy(alpha = 0.35f)),
-                ),
-                topLeft = Offset(centerX - barW / 2f, y),
-                size = Size(barW, (size.height - y).coerceAtLeast(6.dp.toPx())),
-                cornerRadius = CornerRadius(barW / 2f, barW / 2f),
-            )
+        }
 
-            if (idx == 0) {
-                curvePath.moveTo(centerX, y)
-            } else {
-                val prevX = slotW * (idx - 1) + slotW / 2f
-                val prevNorm = ((safe[idx - 1] + 1f) / 2f).coerceIn(0.06f, 1f)
-                val prevY = size.height * (1f - prevNorm)
-                val ctrlX = (prevX + centerX) / 2f
-                curvePath.cubicTo(ctrlX, prevY, ctrlX, y, centerX, y)
+        if (bands.isEmpty()) return@Canvas
+        val stepX = if (bands.size > 1) w / (bands.size - 1) else w
+        val pts = bands.mapIndexed { idx, v ->
+            val clamped = v.coerceIn(-1f, 1f)
+            val y = midY - clamped * (h * 0.42f)
+            Offset(idx * stepX, y)
+        }
+
+        val linePath = Path().apply {
+            moveTo(pts.first().x, pts.first().y)
+            for (i in 0 until pts.lastIndex) {
+                val p0 = pts[i]
+                val p1 = pts[i + 1]
+                val ctrlX = (p0.x + p1.x) / 2f
+                cubicTo(ctrlX, p0.y, ctrlX, p1.y, p1.x, p1.y)
             }
+        }
+        val fillPath = Path().apply {
+            addPath(linePath)
+            lineTo(pts.last().x, h)
+            lineTo(pts.first().x, h)
+            close()
         }
 
         drawPath(
-            path = curvePath,
-            color = Color.White.copy(alpha = 0.55f),
-            style = Stroke(width = 1.5.dp.toPx(), cap = StrokeCap.Round),
+            path = fillPath,
+            brush = Brush.verticalGradient(
+                colors = listOf(tint.copy(alpha = 0.28f), tint.copy(alpha = 0.02f)),
+            ),
+        )
+        drawPath(
+            path = linePath,
+            color = tint,
+            style = Stroke(width = 4f, cap = StrokeCap.Round),
+        )
+        pts.forEach { p ->
+            drawCircle(color = tint.copy(alpha = 0.26f), radius = 10f, center = p)
+            drawCircle(color = Color(0xFF0E0E12), radius = 5.5f, center = p)
+            drawCircle(color = AurenTextPrimary, radius = 3.2f, center = p)
+        }
+    }
+}
+
+@Composable
+private fun StudioVerticalFader(
+    label: String,
+    value: Float,
+    enabled: Boolean,
+    accentColor: Color,
+    onValueChange: (Float) -> Unit,
+    onValueChangeFinished: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    var heightPx by remember { mutableStateOf(1f) }
+    val clamped = value.coerceIn(-1f, 1f)
+    val dbText = remember(clamped) {
+        val db = (clamped * 15f).roundToInt()
+        when {
+            db > 0 -> "+$db"
+            else -> "$db"
+        }
+    }
+
+    Column(
+        modifier = modifier,
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Text(
+            text = "${dbText} dB",
+            style = AurenEditorialType.tabularMeta.copy(
+                fontSize = 10.sp,
+                fontWeight = FontWeight.SemiBold,
+            ),
+            color = if (enabled && clamped != 0f) accentColor else AurenTextMuted,
+            maxLines = 1,
+        )
+        Spacer(Modifier.height(10.dp))
+        Box(
+            modifier = Modifier
+                .width(48.dp)
+                .height(176.dp)
+                .onSizeChanged { heightPx = it.height.toFloat().coerceAtLeast(1f) }
+                .pointerInput(enabled) {
+                    detectTapGestures { offset ->
+                        val frac = 1f - (offset.y / heightPx).coerceIn(0f, 1f)
+                        onValueChange((frac * 2f - 1f).coerceIn(-1f, 1f))
+                        onValueChangeFinished()
+                    }
+                }
+                .pointerInput(enabled) {
+                    detectVerticalDragGestures(
+                        onDragEnd = { onValueChangeFinished() },
+                        onDragCancel = { onValueChangeFinished() },
+                    ) { change, _ ->
+                        change.consume()
+                        val frac = 1f - (change.position.y / heightPx).coerceIn(0f, 1f)
+                        onValueChange((frac * 2f - 1f).coerceIn(-1f, 1f))
+                    }
+                },
+            contentAlignment = Alignment.Center,
+        ) {
+            Canvas(modifier = Modifier.fillMaxSize()) {
+                val cx = size.width / 2f
+                val pad = 12.dp.toPx()
+                val usableH = (size.height - pad * 2f).coerceAtLeast(1f)
+                val midY = pad + usableH / 2f
+                val thumbY = midY - clamped * (usableH / 2f)
+
+                // Subtle studio tick marks
+                for (i in 0..8) {
+                    val ty = pad + usableH * (i / 8f)
+                    val tickW = if (i == 4) 14.dp.toPx() else 7.dp.toPx()
+                    drawLine(
+                        color = Color.White.copy(alpha = if (i == 4) 0.22f else 0.08f),
+                        start = Offset(cx - tickW, ty),
+                        end = Offset(cx - 5.dp.toPx(), ty),
+                        strokeWidth = 1.5f,
+                    )
+                    drawLine(
+                        color = Color.White.copy(alpha = if (i == 4) 0.22f else 0.08f),
+                        start = Offset(cx + 5.dp.toPx(), ty),
+                        end = Offset(cx + tickW, ty),
+                        strokeWidth = 1.5f,
+                    )
+                }
+
+                // Track groove
+                drawRoundRect(
+                    color = Color(0xFF23232B),
+                    topLeft = Offset(cx - 2.5.dp.toPx(), pad),
+                    size = Size(5.dp.toPx(), usableH),
+                    cornerRadius = CornerRadius(3.dp.toPx(), 3.dp.toPx()),
+                )
+
+                // Active bipolar gain bar anchored at 0 dB center line
+                val topBar = minOf(midY, thumbY)
+                val barH = kotlin.math.abs(midY - thumbY)
+                if (barH > 1f) {
+                    drawRoundRect(
+                        color = accentColor.copy(alpha = if (enabled) 0.92f else 0.35f),
+                        topLeft = Offset(cx - 2.5.dp.toPx(), topBar),
+                        size = Size(5.dp.toPx(), barH),
+                        cornerRadius = CornerRadius(3.dp.toPx(), 3.dp.toPx()),
+                    )
+                }
+
+                // Hardware metallic fader cap
+                drawRoundRect(
+                    color = Color(0xFF1A1A20),
+                    topLeft = Offset(cx - 12.dp.toPx(), thumbY - 7.dp.toPx()),
+                    size = Size(24.dp.toPx(), 14.dp.toPx()),
+                    cornerRadius = CornerRadius(4.dp.toPx(), 4.dp.toPx()),
+                )
+                drawRoundRect(
+                    color = if (enabled) Color.White.copy(alpha = 0.88f) else Color.White.copy(alpha = 0.35f),
+                    topLeft = Offset(cx - 12.dp.toPx(), thumbY - 7.dp.toPx()),
+                    size = Size(24.dp.toPx(), 14.dp.toPx()),
+                    cornerRadius = CornerRadius(4.dp.toPx(), 4.dp.toPx()),
+                    style = Stroke(width = 1.2.dp.toPx()),
+                )
+                drawLine(
+                    color = accentColor,
+                    start = Offset(cx - 6.dp.toPx(), thumbY),
+                    end = Offset(cx + 6.dp.toPx(), thumbY),
+                    strokeWidth = 2.dp.toPx(),
+                    cap = StrokeCap.Round,
+                )
+            }
+        }
+        Spacer(Modifier.height(10.dp))
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelSmall.copy(
+                fontWeight = FontWeight.Medium,
+                letterSpacing = 0.3.sp,
+            ),
+            color = AurenTextSecondary,
+            maxLines = 1,
         )
     }
 }

@@ -275,19 +275,8 @@ class LocalAudioProvider(
                 .take(5)
         }
 
-    override suspend fun getHomeSections(): Result<List<HomeSection>> = runCatching {
-        val all = localAudioDao.getAll().map { it.toTrack() }
-        if (all.isEmpty()) emptyList()
-        else listOf(
-            HomeSection(
-                id = "local_library",
-                title = "On this device",
-                subtitle = "${all.size} offline tracks",
-                items = all.take(12).map { HomeCardItem.TrackItem(it) },
-                isListStyle = true,
-            )
-        )
-    }
+    override suspend fun getHomeSections(): Result<List<HomeSection>> =
+        Result.success(emptyList())
 
     override suspend fun getArtist(artistId: String): Result<ArtistDetail> = runCatching {
         val tracks = localAudioDao.getAll().map { it.toTrack() }

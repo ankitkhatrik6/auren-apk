@@ -90,6 +90,7 @@ fun SearchScreen(
     onOpenCategory: (BrowseCategory) -> Unit,
     onRequestCategoryCovers: (BrowseCategory) -> Unit,
     onClearSearch: () -> Unit,
+    onClearSearchHistory: () -> Unit = {},
     onLoadMore: () -> Unit,
     onPlayTrack: (Track, List<Track>) -> Unit,
     onTrackMore: (Track) -> Unit,
@@ -394,8 +395,33 @@ fun SearchScreen(
                 if (recentSearches.isNotEmpty()) {
                     item {
                         Column(modifier = Modifier.padding(horizontal = 20.dp)) {
-                            Text("Recent", style = MaterialTheme.typography.labelMedium.copy(letterSpacing = 1.2.sp), color = AurenTextSecondary)
-                            Spacer(Modifier.height(10.dp))
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                            ) {
+                                Text(
+                                    "Recent",
+                                    style = MaterialTheme.typography.labelMedium.copy(letterSpacing = 1.2.sp),
+                                    color = AurenTextSecondary,
+                                )
+                                Box(
+                                    modifier = Modifier
+                                        .height(48.dp)
+                                        .clip(CircleShape)
+                                        .clickable(onClick = onClearSearchHistory)
+                                        .padding(horizontal = 12.dp)
+                                        .testTag("search_clear_history_button"),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    Text(
+                                        "Clear",
+                                        style = MaterialTheme.typography.labelLarge,
+                                        color = LocalAurenColors.current.adaptive.vibrant,
+                                    )
+                                }
+                            }
+                            Spacer(Modifier.height(4.dp))
                             LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                 items(recentSearches.take(10)) { q ->
                                     GlassControlPill(

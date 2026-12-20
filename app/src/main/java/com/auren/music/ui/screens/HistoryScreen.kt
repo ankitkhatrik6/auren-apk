@@ -81,7 +81,8 @@ fun HistoryScreen(
     var showClearConfirm by remember { mutableStateOf(false) }
 
     val sections = remember(entries) { HistoryTimelineGrouper.group(entries) }
-    val allTracks = remember(entries) { entries.map { it.track }.distinctBy { it.compositeKey } }
+    val uniqueCount = remember(sections) { sections.sumOf { it.entries.size } }
+    val allTracks = remember(sections) { sections.flatMap { s -> s.entries.map { it.track } } }
 
     Box(
         modifier = modifier
@@ -125,8 +126,8 @@ fun HistoryScreen(
                         )
                         Spacer(Modifier.height(2.dp))
                         Text(
-                            if (entries.isEmpty()) "Your listening timeline"
-                            else "${entries.size} recorded ${if (entries.size == 1) "play" else "plays"}",
+                            if (uniqueCount == 0) "Your listening timeline"
+                            else "$uniqueCount recent ${if (uniqueCount == 1) "track" else "tracks"}",
                             style = MaterialTheme.typography.bodyMedium,
                             color = AurenTextSecondary,
                         )

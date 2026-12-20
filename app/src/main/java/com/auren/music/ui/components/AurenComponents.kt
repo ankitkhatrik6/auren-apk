@@ -83,6 +83,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
@@ -159,7 +160,76 @@ private val AurenArtworkPlaceholderBrush = Brush.linearGradient(
     )
 )
 
-/** Crisp album/artist/playlist artwork with canonical 2-tier WebP caching and zero-churn static OLED placeholder. */
+/**
+ * Branded obsidian & silver AUREN default cover art rendered in pure vector Canvas
+ * matching the launcher & splash aperture emblem. Used whenever artwork is missing or loading.
+ */
+@Composable
+fun AurenDefaultCoverArt(modifier: Modifier = Modifier) {
+    androidx.compose.foundation.Canvas(modifier = modifier) {
+        val w = size.width
+        val h = size.height
+        val c = Offset(w / 2f, h / 2f)
+        val minDim = size.minDimension
+        val r = minDim * 0.28f
+        val sw = (minDim * 0.036f).coerceAtLeast(1.2f)
+
+        // Obsidian diagonal backdrop gradient
+        drawRect(
+            brush = Brush.linearGradient(
+                colors = listOf(Color(0xFF1A1A22), Color(0xFF0A0A0E), Color(0xFF050507)),
+                start = Offset.Zero,
+                end = Offset(w, h),
+            )
+        )
+        // Subtle platinum ambient halo
+        drawCircle(
+            brush = Brush.radialGradient(
+                colors = listOf(Color.White.copy(alpha = 0.09f), Color.Transparent),
+                center = c,
+                radius = minDim * 0.48f,
+            ),
+            radius = minDim * 0.48f,
+            center = c,
+        )
+        // Outer subtle concentric ring
+        val outerR = r * 0.94f
+        drawCircle(
+            color = Color(0xFFE5E2DC).copy(alpha = 0.26f),
+            radius = outerR,
+            center = c,
+            style = androidx.compose.ui.graphics.drawscope.Stroke(width = sw),
+        )
+        // Outer luminous rounded arc (-52° to +160°, matching launcher icon)
+        drawArc(
+            color = Color(0xFFF5F3F0).copy(alpha = 0.85f),
+            startAngle = -52f,
+            sweepAngle = 212f,
+            useCenter = false,
+            topLeft = Offset(c.x - outerR, c.y - outerR),
+            size = androidx.compose.ui.geometry.Size(outerR * 2f, outerR * 2f),
+            style = androidx.compose.ui.graphics.drawscope.Stroke(
+                width = sw,
+                cap = androidx.compose.ui.graphics.StrokeCap.Round,
+            ),
+        )
+        // Inner concentric ring
+        drawCircle(
+            color = Color(0xFFE5E2DC).copy(alpha = 0.48f),
+            radius = r * 0.56f,
+            center = c,
+            style = androidx.compose.ui.graphics.drawscope.Stroke(width = sw * 0.85f),
+        )
+        // Center acoustic focal dot
+        drawCircle(
+            color = Color(0xFFF5F3F0),
+            radius = r * 0.15f,
+            center = c,
+        )
+    }
+}
+
+/** Crisp album/artist/playlist artwork with canonical 2-tier WebP caching and AUREN default cover art. */
 @Composable
 fun AurenArtwork(
     url: String?,
@@ -199,12 +269,16 @@ fun AurenArtwork(
             .border(0.5.dp, Color.White.copy(alpha = 0.08f), shape),
         contentAlignment = Alignment.Center,
     ) {
-        Icon(
-            imageVector = if (isCircular) Icons.Filled.Person else Icons.Rounded.Album,
-            contentDescription = null,
-            tint = Color.White.copy(alpha = 0.22f),
-            modifier = Modifier.fillMaxSize(0.42f),
-        )
+        if (isCircular) {
+            Icon(
+                imageVector = Icons.Filled.Person,
+                contentDescription = null,
+                tint = Color.White.copy(alpha = 0.24f),
+                modifier = Modifier.fillMaxSize(0.46f),
+            )
+        } else {
+            AurenDefaultCoverArt(modifier = Modifier.fillMaxSize())
+        }
         if (imageRequest != null) {
             AsyncImage(
                 model = imageRequest,
@@ -898,41 +972,160 @@ private fun SheetActionRow(
     }
 }
 
+enum class PlaylistCoverChoice {
+    KEEP,
+    CUSTOM_PHOTO,
+    AUTO_COLLAGE,
+    DEFAULT_LOGO,
+}
+
 @Composable
 fun CreatePlaylistDialog(
     title: String = "New playlist",
     initialName: String = "",
+    initialCoverUrl: String? = null,
+    showCoverControls: Boolean = true,
+    canAutoCollage: Boolean = false,
     onDismiss: () -> Unit,
     onConfirm: (String) -> Unit,
+    onConfirmWithCover: ((name: String, coverChoice: PlaylistCoverChoice, pickedUri: android.net.Uri?) -> Unit)? = null,
 ) {
     var name by remember { mutableStateOf(initialName) }
+    var pickedUri by remember { mutableStateOf<android.net.Uri?>(null) }
+    var coverChoice by remember { mutableStateOf(PlaylistCoverChoice.KEEP) }
     val extras = LocalAurenColors.current
+
+    val photoPicker = androidx.activity.compose.rememberLauncherForActivityResult(
+        contract = androidx.activity.result.contract.ActivityResultContracts.PickVisualMedia()
+    ) { uri ->
+        if (uri != null) {
+            pickedUri = uri
+            coverChoice = PlaylistCoverChoice.CUSTOM_PHOTO
+        }
+    }
+
+    val previewUrl = when (coverChoice) {
+        PlaylistCoverChoice.CUSTOM_PHOTO -> pickedUri?.toString()
+        PlaylistCoverChoice.DEFAULT_LOGO -> null
+        PlaylistCoverChoice.AUTO_COLLAGE -> initialCoverUrl
+        PlaylistCoverChoice.KEEP -> initialCoverUrl
+    }
+
     AlertDialog(
         onDismissRequest = onDismiss,
-        containerColor = Color(0xFF17171B),
+        containerColor = Color(0xFF16161B),
         titleContentColor = AurenTextPrimary,
-        shape = RoundedCornerShape(24.dp),
+        shape = RoundedCornerShape(26.dp),
         title = { Text(title, style = AurenEditorialType.serifSection) },
         text = {
-            OutlinedTextField(
-                value = name,
-                onValueChange = { name = it },
-                singleLine = true,
-                placeholder = { Text("Late night rotation", color = AurenTextMuted) },
-                colors = OutlinedTextFieldDefaults.colors(
-                    focusedBorderColor = extras.adaptive.vibrant,
-                    unfocusedBorderColor = Color.White.copy(alpha = 0.14f),
-                    focusedTextColor = AurenTextPrimary,
-                    unfocusedTextColor = AurenTextPrimary,
-                ),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .testTag("playlist_name_input"),
-            )
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(14.dp),
+            ) {
+                if (showCoverControls && onConfirmWithCover != null) {
+                    Box(
+                        modifier = Modifier
+                            .size(104.dp)
+                            .clip(RoundedCornerShape(18.dp))
+                            .clickable {
+                                photoPicker.launch(
+                                    androidx.activity.result.PickVisualMediaRequest(
+                                        androidx.activity.result.contract.ActivityResultContracts.PickVisualMedia.ImageOnly
+                                    )
+                                )
+                            }
+                            .testTag("playlist_cover_preview"),
+                    ) {
+                        AurenArtwork(
+                            url = previewUrl,
+                            contentDescription = "Playlist cover preview",
+                            cornerRadius = 18.dp,
+                            modifier = Modifier.fillMaxSize(),
+                        )
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
+                    ) {
+                        GlassControlPill(
+                            selected = coverChoice == PlaylistCoverChoice.CUSTOM_PHOTO,
+                            modifier = Modifier
+                                .height(48.dp)
+                                .clickable {
+                                    photoPicker.launch(
+                                        androidx.activity.result.PickVisualMediaRequest(
+                                            androidx.activity.result.contract.ActivityResultContracts.PickVisualMedia.ImageOnly
+                                        )
+                                    )
+                                }
+                                .testTag("playlist_pick_photo_button"),
+                        ) {
+                            Box(Modifier.padding(horizontal = 12.dp), contentAlignment = Alignment.Center) {
+                                Text("Photo", style = MaterialTheme.typography.labelLarge, color = AurenTextPrimary, maxLines = 1)
+                            }
+                        }
+                        if (canAutoCollage) {
+                            GlassControlPill(
+                                selected = coverChoice == PlaylistCoverChoice.AUTO_COLLAGE,
+                                modifier = Modifier
+                                    .height(48.dp)
+                                    .clickable {
+                                        pickedUri = null
+                                        coverChoice = PlaylistCoverChoice.AUTO_COLLAGE
+                                    }
+                                    .testTag("playlist_auto_cover_button"),
+                            ) {
+                                Box(Modifier.padding(horizontal = 12.dp), contentAlignment = Alignment.Center) {
+                                    Text("Auto", style = MaterialTheme.typography.labelLarge, color = AurenTextPrimary, maxLines = 1)
+                                }
+                            }
+                        }
+                        GlassControlPill(
+                            selected = coverChoice == PlaylistCoverChoice.DEFAULT_LOGO,
+                            modifier = Modifier
+                                .height(48.dp)
+                                .clickable {
+                                    pickedUri = null
+                                    coverChoice = PlaylistCoverChoice.DEFAULT_LOGO
+                                }
+                                .testTag("playlist_default_cover_button"),
+                        ) {
+                            Box(Modifier.padding(horizontal = 12.dp), contentAlignment = Alignment.Center) {
+                                Text("AUREN", style = MaterialTheme.typography.labelLarge, color = AurenTextPrimary, maxLines = 1)
+                            }
+                        }
+                    }
+                }
+                OutlinedTextField(
+                    value = name,
+                    onValueChange = { name = it },
+                    singleLine = true,
+                    placeholder = { Text("Late night rotation", color = AurenTextMuted) },
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedBorderColor = extras.adaptive.vibrant,
+                        unfocusedBorderColor = Color.White.copy(alpha = 0.14f),
+                        focusedTextColor = AurenTextPrimary,
+                        unfocusedTextColor = AurenTextPrimary,
+                    ),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("playlist_name_input"),
+                )
+            }
         },
         confirmButton = {
             Button(
-                onClick = { if (name.isNotBlank()) onConfirm(name.trim()) },
+                onClick = {
+                    val clean = name.trim()
+                    if (clean.isNotEmpty()) {
+                        if (onConfirmWithCover != null) {
+                            onConfirmWithCover(clean, coverChoice, pickedUri)
+                        } else {
+                            onConfirm(clean)
+                        }
+                    }
+                },
                 shape = CircleShape,
                 colors = ButtonDefaults.buttonColors(
                     containerColor = AurenTextPrimary,
