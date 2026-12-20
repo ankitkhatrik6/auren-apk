@@ -447,17 +447,22 @@ class AurenPlayerController(
         artistOverride: String? = null,
     ): MediaItem {
         val displayArtist = artistOverride?.takeIf { it.isNotBlank() } ?: track.artist
-        val metadata = MediaMetadata.Builder()
+        val normalizedArt = com.auren.music.domain.model.ArtworkUrlNormalizer.normalize(track.artworkUrl, sizePx = 544)
+        val metadataBuilder = MediaMetadata.Builder()
             .setTitle(track.title)
             .setDisplayTitle(track.title)
             .setArtist(displayArtist)
             .setSubtitle(track.artist)
             .setAlbumTitle(track.album)
-            .setArtworkUri(
-                com.auren.music.domain.model.ArtworkUrlNormalizer.normalize(track.artworkUrl, sizePx = 544)
-                    ?.let { Uri.parse(it) }
+        if (!normalizedArt.isNullOrBlank()) {
+            metadataBuilder.setArtworkUri(Uri.parse(normalizedArt))
+        } else {
+            metadataBuilder.setArtworkData(
+                AurenDefaultCoverBitmap.getPngBytes(),
+                MediaMetadata.PICTURE_TYPE_FRONT_COVER,
             )
-            .build()
+        }
+        val metadata = metadataBuilder.build()
         return MediaItem.Builder()
             .setMediaId(track.compositeKey)
             .setUri(uri)

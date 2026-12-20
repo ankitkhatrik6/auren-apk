@@ -190,12 +190,39 @@ private fun ArtworkStyleThumbnail(
                 )
             }
             PlayerArtworkStyle.VINYL -> {
-                val r = size.minDimension / 2f
-                drawCircle(color = Color(0xFF0E0E12), radius = r, center = c)
-                drawCircle(color = Color.White.copy(alpha = 0.14f), radius = r * 0.85f, center = c, style = Stroke(1.2f))
-                drawCircle(color = Color.White.copy(alpha = 0.10f), radius = r * 0.68f, center = c, style = Stroke(1.2f))
-                drawCircle(color = accentColor.copy(alpha = 0.72f), radius = r * 0.42f, center = c)
-                drawCircle(color = Color(0xFF0A0A0D), radius = r * 0.11f, center = c)
+                val r = size.minDimension * 0.43f
+                val discC = Offset(w * 0.44f, h * 0.55f)
+                drawCircle(color = Color(0xFF0E0E12), radius = r, center = discC)
+                drawCircle(color = Color.White.copy(alpha = 0.16f), radius = r * 0.85f, center = discC, style = Stroke(1.2f))
+                drawCircle(color = Color.White.copy(alpha = 0.11f), radius = r * 0.68f, center = discC, style = Stroke(1.2f))
+                drawCircle(color = accentColor.copy(alpha = 0.72f), radius = r * 0.44f, center = discC)
+                drawCircle(color = Color(0xFF0A0A0D), radius = r * 0.11f, center = discC)
+
+                // Miniature brushed-silver S-arm tonearm resting over outer grooves
+                val pivot = Offset(w * 0.84f, h * 0.16f)
+                drawCircle(color = Color(0xFF2B2B33), radius = w * 0.105f, center = pivot)
+                drawCircle(color = Color(0xFFDCDCE4), radius = w * 0.068f, center = pivot, style = Stroke(1.4f))
+                val armPath = androidx.compose.ui.graphics.Path().apply {
+                    moveTo(pivot.x, pivot.y)
+                    cubicTo(
+                        pivot.x + w * 0.03f, pivot.y + h * 0.18f,
+                        pivot.x - w * 0.07f, pivot.y + h * 0.30f,
+                        pivot.x - w * 0.11f, pivot.y + h * 0.47f,
+                    )
+                }
+                drawPath(
+                    path = armPath,
+                    color = Color(0xFFE4E4EC),
+                    style = Stroke(width = 2.4.dp.toPx(), cap = androidx.compose.ui.graphics.StrokeCap.Round),
+                )
+                drawCircle(color = Color(0xFFE4E4EC), radius = w * 0.035f, center = pivot)
+                // Mini headshell & stylus tip
+                drawRoundRect(
+                    color = Color(0xFFCBCBD4),
+                    topLeft = Offset(pivot.x - w * 0.155f, pivot.y + h * 0.45f),
+                    size = Size(w * 0.085f, h * 0.13f),
+                    cornerRadius = CornerRadius(2.dp.toPx()),
+                )
             }
             PlayerArtworkStyle.FRAMED -> {
                 // Antique vintage picture frame + matte border

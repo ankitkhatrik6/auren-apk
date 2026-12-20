@@ -269,16 +269,7 @@ fun AurenArtwork(
             .border(0.5.dp, Color.White.copy(alpha = 0.08f), shape),
         contentAlignment = Alignment.Center,
     ) {
-        if (isCircular) {
-            Icon(
-                imageVector = Icons.Filled.Person,
-                contentDescription = null,
-                tint = Color.White.copy(alpha = 0.24f),
-                modifier = Modifier.fillMaxSize(0.46f),
-            )
-        } else {
-            AurenDefaultCoverArt(modifier = Modifier.fillMaxSize())
-        }
+        AurenDefaultCoverArt(modifier = Modifier.fillMaxSize())
         if (imageRequest != null) {
             AsyncImage(
                 model = imageRequest,

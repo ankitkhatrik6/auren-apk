@@ -80,4 +80,13 @@ class ExampleRobolectricTest {
     org.junit.Assert.assertEquals("Night Drive", decodedTrack.title)
     org.junit.Assert.assertEquals(210_000L, decodedTrack.durationMs)
   }
+
+  @Test
+  fun `default cover bitmap renders valid 512 png bytes`() {
+    val bmp = com.auren.music.playback.AurenDefaultCoverBitmap.getBitmap()
+    org.junit.Assert.assertEquals(512, bmp.width)
+    org.junit.Assert.assertEquals(512, bmp.height)
+    val bytes = com.auren.music.playback.AurenDefaultCoverBitmap.getPngBytes()
+    assertTrue("Expected non-empty PNG bytes", bytes.isNotEmpty())
+  }
 }
