@@ -244,10 +244,9 @@ object InnerTubeParser {
     fun parseAlbumDetail(albumId: String, root: JSONObject): AlbumDetail {
         val header = extractDetailHeader(root)
         val title = header.title ?: "Album"
-        val artistName = header.subtitleParts.firstOrNull { !it.equals("Album", ignoreCase = true) }
-            ?: header.subtitleParts.firstOrNull()
-            ?: "Unknown Artist"
-        val year = header.subtitleParts.firstOrNull { it.matches(Regex("\\d{4}")) }
+        val headerArtist = header.artistName?.takeUnless { isNonArtistToken(it) }
+        val year = header.releaseYear
+            ?: header.subtitleParts.firstOrNull { it.matches(Regex("(19|20)\\d{2}")) }
 
         val tracks = mutableListOf<Track>()
         val sectionContents = findSectionListContents(root)
@@ -264,7 +263,8 @@ object InnerTubeParser {
                         ?.optJSONObject("musicResponsiveListItemRenderer") ?: continue
                     parseResponsiveTrack(
                         renderer = row,
-                        fallbackArtist = artistName,
+                        fallbackArtist = headerArtist,
+                        fallbackArtistId = header.artistId,
                         fallbackAlbum = title,
                         fallbackAlbumId = albumId,
                         fallbackArtwork = header.artworkUrl,
@@ -273,17 +273,30 @@ object InnerTubeParser {
             }
         }
 
+        val resolvedArtist = headerArtist
+            ?: tracks.firstOrNull { it.artist != "Unknown Artist" && !isNonArtistToken(it.artist) }?.artist
+            ?: "Unknown Artist"
+        val resolvedArtistId = header.artistId
+            ?: tracks.firstOrNull { !it.artistId.isNullOrBlank() }?.artistId
+        val normalizedTracks = tracks.map { t ->
+            if (t.artist == "Unknown Artist" || isNonArtistToken(t.artist)) {
+                t.copy(artist = resolvedArtist, artistId = t.artistId ?: resolvedArtistId)
+            } else {
+                t
+            }
+        }
+
         return AlbumDetail(
             id = albumId,
             providerId = ProviderId.INNERTUBE,
             title = title,
-            artistName = artistName,
-            artistId = header.artistId,
+            artistName = resolvedArtist,
+            artistId = resolvedArtistId,
             artworkUrl = header.artworkUrl,
             releaseYear = year,
             description = header.description,
-            totalDurationMs = tracks.sumOf { it.durationMs },
-            tracks = tracks,
+            totalDurationMs = normalizedTracks.sumOf { it.durationMs },
+            tracks = normalizedTracks,
         )
     }
 
@@ -313,7 +326,8 @@ object InnerTubeParser {
             providerId = ProviderId.INNERTUBE,
             name = header.title ?: "Playlist",
             description = header.description,
-            creator = header.subtitleParts.firstOrNull { !it.equals("Playlist", ignoreCase = true) },
+            creator = header.artistName?.takeUnless { isNonArtistToken(it) }
+                ?: header.subtitleParts.firstOrNull { !isNonArtistToken(it) },
             artworkUrl = header.artworkUrl,
             trackCount = tracks.size,
             isLocalUserPlaylist = false,
@@ -342,12 +356,8 @@ object InnerTubeParser {
             val videoId = item.optString("videoId").takeIf { it.isNotBlank() } ?: continue
             val title = extractRunsText(item.optJSONObject("title")) ?: continue
             val shortBylineRuns = item.optJSONObject("shortBylineText")?.optJSONArray("runs")
-            val artist = shortBylineRuns?.optJSONObject(0)?.optString("text") ?: "Unknown Artist"
-            val artistId = shortBylineRuns?.optJSONObject(0)
-                ?.optJSONObject("navigationEndpoint")
-                ?.optJSONObject("browseEndpoint")
-                ?.optString("browseId")
-                ?.takeIf { it.isNotBlank() }
+            val artist = extractArtistFromRuns(shortBylineRuns) ?: "Unknown Artist"
+            val artistId = extractArtistIdFromRuns(shortBylineRuns)
             val durationMs = parseDurationMs(extractRunsText(item.optJSONObject("lengthText")))
             val artwork = extractBestThumbnail(item.optJSONObject("thumbnail"))
             tracks.add(
@@ -394,7 +404,10 @@ object InnerTubeParser {
                     providerId = ProviderId.INNERTUBE,
                     externalId = videoId,
                     title = title,
-                    artist = extractArtistFromRuns(subtitleRuns) ?: subtitle.ifBlank { "Unknown Artist" },
+                    artist = extractArtistFromRuns(subtitleRuns)
+                        ?: cleanFallbackSubtitle(subtitle)
+                        ?: "Unknown Artist",
+                    artistId = extractArtistIdFromRuns(subtitleRuns),
                     artworkUrl = artwork,
                 )
             )
@@ -405,9 +418,12 @@ object InnerTubeParser {
                 AlbumRef(
                     id = browseId,
                     title = title,
-                    artistName = extractArtistFromRuns(subtitleRuns) ?: "Unknown Artist",
+                    artistName = extractArtistFromRuns(subtitleRuns)
+                        ?: cleanFallbackSubtitle(subtitle)
+                        ?: "Unknown Artist",
                     providerId = ProviderId.INNERTUBE,
                     artworkUrl = artwork,
+                    year = extractYearFromRuns(subtitleRuns),
                 )
             )
             browseId != null && (browseId.startsWith("VL") || browseId.startsWith("PL") || browseId.startsWith("RDCLAK")) -> playlists.add(
@@ -415,7 +431,7 @@ object InnerTubeParser {
                     id = browseId,
                     providerId = ProviderId.INNERTUBE,
                     name = title,
-                    creator = extractArtistFromRuns(subtitleRuns),
+                    creator = extractArtistFromRuns(subtitleRuns) ?: cleanFallbackSubtitle(subtitle),
                     artworkUrl = artwork,
                 )
             )
@@ -509,8 +525,9 @@ object InnerTubeParser {
 
         val title = extractFlexColumnText(renderer, 0) ?: return null
         val subRuns = extractFlexColumnRuns(renderer, 1)
-        val artist = extractArtistFromRuns(subRuns) ?: fallbackArtist ?: "Unknown Artist"
-        val artistId = extractBrowseIdFromRuns(subRuns, "MUSIC_PAGE_TYPE_ARTIST") ?: fallbackArtistId
+        val cleanFallbackArtist = fallbackArtist?.takeUnless { isNonArtistToken(it) }
+        val artist = extractArtistFromRuns(subRuns) ?: cleanFallbackArtist ?: "Unknown Artist"
+        val artistId = extractArtistIdFromRuns(subRuns) ?: fallbackArtistId
         val album = extractTextByPageType(subRuns, "MUSIC_PAGE_TYPE_ALBUM") ?: fallbackAlbum
         val albumId = extractBrowseIdFromRuns(subRuns, "MUSIC_PAGE_TYPE_ALBUM") ?: fallbackAlbumId
         val durationStr = extractDurationText(renderer, subRuns)
@@ -559,6 +576,7 @@ object InnerTubeParser {
             ?.optJSONObject("browseEndpointContextMusicConfig")
             ?.optString("pageType")
 
+        val cleanFallbackArtist = fallbackArtist?.takeUnless { isNonArtistToken(it) }
         return when {
             watchVideoId != null -> HomeCardItem.TrackItem(
                 Track(
@@ -566,7 +584,13 @@ object InnerTubeParser {
                     providerId = ProviderId.INNERTUBE,
                     externalId = watchVideoId,
                     title = title,
-                    artist = extractArtistFromRuns(subRuns) ?: fallbackArtist ?: subText.ifBlank { "Unknown Artist" },
+                    artist = extractArtistFromRuns(subRuns)
+                        ?: cleanFallbackArtist
+                        ?: cleanFallbackSubtitle(subText)
+                        ?: "Unknown Artist",
+                    artistId = extractArtistIdFromRuns(subRuns),
+                    album = extractTextByPageType(subRuns, "MUSIC_PAGE_TYPE_ALBUM"),
+                    albumId = extractBrowseIdFromRuns(subRuns, "MUSIC_PAGE_TYPE_ALBUM"),
                     artworkUrl = artwork,
                 )
             )
@@ -582,7 +606,10 @@ object InnerTubeParser {
                         AlbumRef(
                             id = it,
                             title = title,
-                            artistName = extractArtistFromRuns(subRuns) ?: fallbackArtist ?: subText,
+                            artistName = extractArtistFromRuns(subRuns)
+                                ?: cleanFallbackArtist
+                                ?: cleanFallbackSubtitle(subText)
+                                ?: "Unknown Artist",
                             providerId = ProviderId.INNERTUBE,
                             artworkUrl = artwork,
                             year = extractYearFromRuns(subRuns),
@@ -595,6 +622,7 @@ object InnerTubeParser {
                     providerId = ProviderId.INNERTUBE,
                     name = title,
                     description = subText.takeIf { it.isNotBlank() },
+                    creator = extractArtistFromRuns(subRuns) ?: cleanFallbackSubtitle(subText),
                     artworkUrl = artwork,
                     isLocalUserPlaylist = false,
                 )
@@ -605,6 +633,8 @@ object InnerTubeParser {
 
     private data class DetailHeader(
         val title: String? = null,
+        val artistName: String? = null,
+        val releaseYear: String? = null,
         val subtitleParts: List<String> = emptyList(),
         val description: String? = null,
         val artworkUrl: String? = null,
@@ -628,22 +658,22 @@ object InnerTubeParser {
             ?: return DetailHeader()
 
         val title = extractRunsText(header.optJSONObject("title"))
+        val straplineRuns = header.optJSONObject("straplineTextOne")?.optJSONArray("runs")
         val subRuns = header.optJSONObject("subtitle")?.optJSONArray("runs")
         val subParts = mutableListOf<String>()
-        var artistId: String? = null
         if (subRuns != null) {
             for (i in 0 until subRuns.length()) {
-                val r = subRuns.optJSONObject(i) ?: continue
-                val txt = r.optString("text").trim()
+                val txt = subRuns.optJSONObject(i)?.optString("text")?.trim().orEmpty()
                 if (txt.isNotEmpty() && txt != "•" && txt != "·") subParts.add(txt)
-                if (artistId == null) {
-                    val bId = r.optJSONObject("navigationEndpoint")
-                        ?.optJSONObject("browseEndpoint")
-                        ?.optString("browseId")
-                    if (!bId.isNullOrBlank() && bId.startsWith("UC")) artistId = bId
-                }
             }
         }
+        val artistName = extractArtistFromRuns(straplineRuns)
+            ?: extractArtistFromRuns(subRuns)
+            ?: subParts.firstOrNull { !isNonArtistToken(it) }
+        val artistId = extractArtistIdFromRuns(straplineRuns)
+            ?: extractArtistIdFromRuns(subRuns)
+        val releaseYear = extractYearFromRuns(subRuns)
+            ?: extractYearFromRuns(straplineRuns)
         val desc = extractRunsText(
             header.optJSONObject("description")
                 ?.optJSONObject("musicDescriptionShelfRenderer")
@@ -651,7 +681,15 @@ object InnerTubeParser {
                 ?: header.optJSONObject("description")
         )
         val artwork = extractBestThumbnail(header.optJSONObject("thumbnail"))
-        return DetailHeader(title, subParts, desc, artwork, artistId)
+        return DetailHeader(
+            title = title,
+            artistName = artistName,
+            releaseYear = releaseYear,
+            subtitleParts = subParts,
+            description = desc,
+            artworkUrl = artwork,
+            artistId = artistId,
+        )
     }
 
     private fun findSectionListContents(root: JSONObject): JSONArray? {
@@ -724,17 +762,120 @@ object InnerTubeParser {
         return extractRunsText(obj)
     }
 
+    private val NON_ARTIST_LABELS = setOf(
+        "song", "video", "album", "single", "ep", "artist", "playlist",
+        "podcast", "episode", "audiobook", "official music video", "music video",
+        "official audio", "audio", "lyric video", "lyrics", "live", "remix",
+        "explicit", "clean", "radio edit", "new release",
+        "•", "·", "-", "–", "—", "|", "/", ",", "&", "feat.", "ft.", "and", "by", "x",
+    )
+
+    private val STATS_REGEX = Regex(
+        "\\d[\\d.,]*\\s*[KMB]?\\s+(views?|plays?|likes?|songs?|tracks?|episodes?|subscribers?|monthly\\s+listeners?|listeners?|minutes?|hours?)",
+        RegexOption.IGNORE_CASE,
+    )
+
+    private val YEAR_REGEX = Regex("(19|20)\\d{2}")
+    private val DURATION_REGEX = Regex("\\d+:\\d{2}(:\\d{2})?")
+
+    internal fun isNonArtistToken(raw: String?): Boolean {
+        val text = raw?.trim().orEmpty()
+        if (text.isEmpty()) return true
+        val lower = text.lowercase()
+        if (lower in NON_ARTIST_LABELS) return true
+        if (YEAR_REGEX.matches(text)) return true
+        if (DURATION_REGEX.matches(text)) return true
+        if (STATS_REGEX.containsMatchIn(text)) return true
+        if (lower.startsWith("updated ")) return true
+        // Handle concatenated non-artist strings like "Single • 2026" or "EP • 2025 • 4 songs"
+        if (text.contains("•") || text.contains("·")) {
+            val parts = text.split("•", "·").map { it.trim() }.filter { it.isNotEmpty() }
+            if (parts.isNotEmpty() && parts.all { isNonArtistToken(it) }) return true
+        }
+        return false
+    }
+
+    internal fun cleanFallbackSubtitle(raw: String?): String? {
+        if (raw.isNullOrBlank()) return null
+        val parts = raw.split("•", "·", "|").map { it.trim() }.filter { it.isNotEmpty() }
+        return parts.firstOrNull { !isNonArtistToken(it) }
+    }
+
     private fun extractArtistFromRuns(runs: JSONArray?): String? {
         if (runs == null) return null
-        val skipLabels = setOf("Song", "Video", "Album", "Single", "EP", "Artist", "Playlist", "•", "·", " ")
+
+        // Priority 1: explicit linked artist runs (MUSIC_PAGE_TYPE_ARTIST or UC... browseId)
+        val linkedArtists = mutableListOf<String>()
         for (i in 0 until runs.length()) {
             val run = runs.optJSONObject(i) ?: continue
             val text = run.optString("text").trim()
-            if (text.isEmpty() || text in skipLabels) continue
-            if (text.matches(Regex("\\d+:\\d{2}(:\\d{2})?"))) continue
-            if (text.matches(Regex("\\d{4}"))) continue
-            if (text.contains("plays", ignoreCase = true) || text.contains("views", ignoreCase = true)) continue
-            return text
+            if (text.isEmpty() || isNonArtistToken(text)) continue
+            val ep = run.optJSONObject("navigationEndpoint")?.optJSONObject("browseEndpoint") ?: continue
+            val pageType = ep.optJSONObject("browseEndpointContextSupportedConfigs")
+                ?.optJSONObject("browseEndpointContextMusicConfig")
+                ?.optString("pageType")
+            val browseId = ep.optString("browseId")
+            if (pageType == "MUSIC_PAGE_TYPE_ARTIST" || browseId.startsWith("UC")) {
+                linkedArtists.add(text)
+            }
+        }
+        if (linkedArtists.isNotEmpty()) {
+            return linkedArtists.distinct().joinToString(", ")
+        }
+
+        // Priority 2: first contiguous non-metadata artist segment (supports "A & B", "A, B", "A feat. B")
+        val collected = StringBuilder()
+        var started = false
+        for (i in 0 until runs.length()) {
+            val run = runs.optJSONObject(i) ?: continue
+            val raw = run.optString("text")
+            val text = raw.trim()
+            if (text.isEmpty()) {
+                if (started && raw.isNotEmpty()) collected.append(" ")
+                continue
+            }
+            if (text == "•" || text == "·" || text == "|") {
+                if (started) break else continue
+            }
+            val isConnector = text in setOf(",", "&", "feat.", "ft.", "and", "x")
+            if (isConnector) {
+                if (started) {
+                    if (text == ",") collected.append(", ") else collected.append(" ").append(text).append(" ")
+                }
+                continue
+            }
+            if (isNonArtistToken(text)) {
+                if (started) break else continue
+            }
+            // Also skip linked album/playlist runs
+            val epPageType = run.optJSONObject("navigationEndpoint")
+                ?.optJSONObject("browseEndpoint")
+                ?.optJSONObject("browseEndpointContextSupportedConfigs")
+                ?.optJSONObject("browseEndpointContextMusicConfig")
+                ?.optString("pageType")
+            if (epPageType == "MUSIC_PAGE_TYPE_ALBUM" || epPageType == "MUSIC_PAGE_TYPE_PLAYLIST") {
+                if (started) break else continue
+            }
+            started = true
+            collected.append(text)
+        }
+        return collected.toString()
+            .replace(Regex("\\s+"), " ")
+            .replace(Regex("\\s+,"), ",")
+            .trim(' ', ',', '&', '-', '–', '—')
+            .takeIf { it.isNotEmpty() && !isNonArtistToken(it) }
+    }
+
+    private fun extractArtistIdFromRuns(runs: JSONArray?): String? {
+        extractBrowseIdFromRuns(runs, "MUSIC_PAGE_TYPE_ARTIST")?.let { return it }
+        if (runs == null) return null
+        for (i in 0 until runs.length()) {
+            val bId = runs.optJSONObject(i)
+                ?.optJSONObject("navigationEndpoint")
+                ?.optJSONObject("browseEndpoint")
+                ?.optString("browseId")
+                ?.takeIf { it.isNotBlank() }
+            if (bId != null && bId.startsWith("UC")) return bId
         }
         return null
     }

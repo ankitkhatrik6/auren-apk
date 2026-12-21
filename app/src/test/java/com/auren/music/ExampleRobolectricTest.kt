@@ -89,4 +89,187 @@ class ExampleRobolectricTest {
     val bytes = com.auren.music.playback.AurenDefaultCoverBitmap.getPngBytes()
     assertTrue("Expected non-empty PNG bytes", bytes.isNotEmpty())
   }
+
+  @Test
+  fun `parseAlbumDetail reads real artist from straplineTextOne for Single releases`() {
+    val json = org.json.JSONObject(
+      """
+      {
+        "contents": {
+          "twoColumnBrowseResultsRenderer": {
+            "tabs": [
+              {
+                "tabRenderer": {
+                  "content": {
+                    "sectionListRenderer": {
+                      "contents": [
+                        {
+                          "musicResponsiveHeaderRenderer": {
+                            "title": { "runs": [ { "text": "Blinding Lights" } ] },
+                            "straplineTextOne": {
+                              "runs": [
+                                {
+                                  "text": "The Weeknd",
+                                  "navigationEndpoint": {
+                                    "browseEndpoint": {
+                                      "browseId": "UC_WEEKND",
+                                      "browseEndpointContextSupportedConfigs": {
+                                        "browseEndpointContextMusicConfig": {
+                                          "pageType": "MUSIC_PAGE_TYPE_ARTIST"
+                                        }
+                                      }
+                                    }
+                                  }
+                                }
+                              ]
+                            },
+                            "subtitle": {
+                              "runs": [
+                                { "text": "Single" },
+                                { "text": " • " },
+                                { "text": "2026" }
+                              ]
+                            }
+                          }
+                        }
+                      ]
+                    }
+                  }
+                }
+              }
+            ],
+            "secondaryContents": {
+              "sectionListRenderer": {
+                "contents": [
+                  {
+                    "musicShelfRenderer": {
+                      "contents": [
+                        {
+                          "musicResponsiveListItemRenderer": {
+                            "playlistItemData": { "videoId": "vid_bl" },
+                            "flexColumns": [
+                              {
+                                "musicResponsiveListItemFlexColumnRenderer": {
+                                  "text": { "runs": [ { "text": "Blinding Lights" } ] }
+                                }
+                              },
+                              {
+                                "musicResponsiveListItemFlexColumnRenderer": {
+                                  "text": { "runs": [ { "text": "12M plays" } ] }
+                                }
+                              }
+                            ]
+                          }
+                        }
+                      ]
+                    }
+                  }
+                ]
+              }
+            }
+          }
+        }
+      }
+      """.trimIndent()
+    )
+    val detail = com.auren.music.data.provider.innertube.InnerTubeParser.parseAlbumDetail("MPREb_single", json)
+    org.junit.Assert.assertEquals("Blinding Lights", detail.title)
+    org.junit.Assert.assertEquals("The Weeknd", detail.artistName)
+    org.junit.Assert.assertEquals("UC_WEEKND", detail.artistId)
+    org.junit.Assert.assertEquals("2026", detail.releaseYear)
+    org.junit.Assert.assertEquals(1, detail.tracks.size)
+    org.junit.Assert.assertEquals("The Weeknd", detail.tracks.first().artist)
+    org.junit.Assert.assertEquals("UC_WEEKND", detail.tracks.first().artistId)
+  }
+
+  @Test
+  fun `parseAlbumDetail skips Single and EP labels and backfills artist from tracks`() {
+    val epJson = org.json.JSONObject(
+      """
+      {
+        "header": {
+          "musicDetailHeaderRenderer": {
+            "title": { "runs": [ { "text": "Midnight EP" } ] },
+            "subtitle": {
+              "runs": [
+                { "text": "EP" },
+                { "text": " • " },
+                { "text": "Drake" },
+                { "text": " • " },
+                { "text": "2026" }
+              ]
+            }
+          }
+        }
+      }
+      """.trimIndent()
+    )
+    val epDetail = com.auren.music.data.provider.innertube.InnerTubeParser.parseAlbumDetail("MPREb_ep", epJson)
+    org.junit.Assert.assertEquals("Drake", epDetail.artistName)
+    org.junit.Assert.assertEquals("2026", epDetail.releaseYear)
+
+    val noHeaderArtistJson = org.json.JSONObject(
+      """
+      {
+        "header": {
+          "musicDetailHeaderRenderer": {
+            "title": { "runs": [ { "text": "Espresso" } ] },
+            "subtitle": {
+              "runs": [
+                { "text": "Single" },
+                { "text": " • " },
+                { "text": "2025" }
+              ]
+            }
+          }
+        },
+        "contents": {
+          "singleColumnBrowseResultsRenderer": {
+            "tabs": [
+              {
+                "tabRenderer": {
+                  "content": {
+                    "sectionListRenderer": {
+                      "contents": [
+                        {
+                          "musicShelfRenderer": {
+                            "contents": [
+                              {
+                                "musicResponsiveListItemRenderer": {
+                                  "playlistItemData": { "videoId": "vid_esp" },
+                                  "flexColumns": [
+                                    {
+                                      "musicResponsiveListItemFlexColumnRenderer": {
+                                        "text": { "runs": [ { "text": "Espresso" } ] }
+                                      }
+                                    },
+                                    {
+                                      "musicResponsiveListItemFlexColumnRenderer": {
+                                        "text": { "runs": [ { "text": "Sabrina Carpenter" }, { "text": " • " }, { "text": "2:55" } ] }
+                                      }
+                                    }
+                                  ]
+                                }
+                              }
+                            ]
+                          }
+                        }
+                      ]
+                    }
+                  }
+                }
+              }
+            ]
+          }
+        }
+      }
+      """.trimIndent()
+    )
+    val backfilled = com.auren.music.data.provider.innertube.InnerTubeParser.parseAlbumDetail("MPREb_esp", noHeaderArtistJson)
+    org.junit.Assert.assertEquals("Sabrina Carpenter", backfilled.artistName)
+    org.junit.Assert.assertEquals("Sabrina Carpenter", backfilled.tracks.first().artist)
+    org.junit.Assert.assertTrue(com.auren.music.data.provider.innertube.InnerTubeParser.isNonArtistToken("Single"))
+    org.junit.Assert.assertTrue(com.auren.music.data.provider.innertube.InnerTubeParser.isNonArtistToken("Single • 2026"))
+    org.junit.Assert.assertNull(com.auren.music.data.provider.innertube.InnerTubeParser.cleanFallbackSubtitle("Single • 2026"))
+  }
 }

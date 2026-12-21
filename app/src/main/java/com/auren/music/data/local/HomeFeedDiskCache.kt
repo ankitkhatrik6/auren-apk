@@ -17,7 +17,7 @@ import java.io.File
  * render real music sections instantaneously while fresh network data loads.
  */
 class HomeFeedDiskCache(context: Context) {
-    private val cacheFile = File(context.cacheDir, "home_feed_cache_v1.json")
+    private val cacheFile = File(context.cacheDir, "home_feed_cache_v2.json")
 
     fun read(): List<HomeSection> = runCatching {
         if (!cacheFile.exists()) return emptyList()
