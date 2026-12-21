@@ -223,4 +223,29 @@ class AurenCoreUnitTest {
         assertEquals("-15 dB", com.auren.music.playback.EqualizerBridge.formatDb(-1f))
         assertEquals(5, com.auren.music.playback.EqualizerBridge.presetBands("Bass Boost").size)
     }
+
+    @Test
+    fun equalizerBridge_updatesBandsIndependentlyAndSnapsCenterDetent() {
+        val start = listOf(0f, 0f, 0f, 0f, 0f)
+        val afterBand0 = com.auren.music.playback.EqualizerBridge.updateBand(start, 0, 0.6f)
+        val afterBand3 = com.auren.music.playback.EqualizerBridge.updateBand(afterBand0, 3, -0.45f)
+        assertEquals(listOf(0.6f, 0f, 0f, -0.45f, 0f), afterBand3)
+
+        val resetBand0 = com.auren.music.playback.EqualizerBridge.updateBand(afterBand3, 0, 0f)
+        assertEquals(listOf(0f, 0f, 0f, -0.45f, 0f), resetBand0)
+
+        assertEquals(0f, com.auren.music.playback.EqualizerBridge.snapCenterDetent(0.02f), 0.0001f)
+        assertEquals(0f, com.auren.music.playback.EqualizerBridge.snapCenterDetent(-0.03f), 0.0001f)
+        assertEquals(0.4f, com.auren.music.playback.EqualizerBridge.snapCenterDetent(0.4f), 0.0001f)
+        assertEquals(1f, com.auren.music.playback.EqualizerBridge.snapCenterDetent(0.99f), 0.0001f)
+        assertEquals(-1f, com.auren.music.playback.EqualizerBridge.snapCenterDetent(-0.99f), 0.0001f)
+    }
+
+    @Test
+    fun notificationMetadataFormatter_clampsResumePositionSafely() {
+        assertEquals(0L, NotificationMetadataFormatter.clampResumePositionMs(-500L, 180_000L))
+        assertEquals(74_200L, NotificationMetadataFormatter.clampResumePositionMs(74_200L, 180_000L))
+        assertEquals(179_800L, NotificationMetadataFormatter.clampResumePositionMs(185_000L, 180_000L))
+        assertEquals(45_000L, NotificationMetadataFormatter.clampResumePositionMs(45_000L, 0L))
+    }
 }

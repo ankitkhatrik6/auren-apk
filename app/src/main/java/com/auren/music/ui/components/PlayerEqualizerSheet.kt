@@ -39,9 +39,11 @@ import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -54,8 +56,10 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -90,7 +94,15 @@ fun PlayerEqualizerSheet(
             EqualizerBridge.presetBands(selectedPreset)
         }
     }
-    var liveBands by remember(selectedPreset, customBands) { mutableStateOf(resolvedPresetBands) }
+    var liveBands by remember { mutableStateOf(resolvedPresetBands) }
+    var isDragging by remember { mutableStateOf(false) }
+    val latestLiveBands by rememberUpdatedState(liveBands)
+
+    LaunchedEffect(resolvedPresetBands, isDragging) {
+        if (!isDragging) {
+            liveBands = resolvedPresetBands
+        }
+    }
 
     val activeTint by animateColorAsState(
         targetValue = if (equalizerEnabled) accentColor else Color(0xFF6B6B74),
@@ -159,8 +171,9 @@ fun PlayerEqualizerSheet(
                             .clickable {
                                 val flat = listOf(0f, 0f, 0f, 0f, 0f)
                                 liveBands = flat
+                                isDragging = false
                                 onSelectPreset("Flat")
-                                onChangeCustomBands(flat)
+                                EqualizerBridge.setPreset("Flat")
                             }
                             .testTag("eq_reset_button"),
                         contentAlignment = Alignment.Center,
@@ -283,15 +296,16 @@ fun PlayerEqualizerSheet(
                             value = bandVal,
                             enabled = equalizerEnabled,
                             accentColor = activeTint,
+                            onDragStateChange = { dragging -> isDragging = dragging },
                             onValueChange = { updated ->
-                                val next = liveBands.toMutableList().also { it[idx] = updated }
+                                val next = EqualizerBridge.updateBand(latestLiveBands, idx, updated)
                                 liveBands = next
                                 if (!equalizerEnabled) onToggleEnabled(true)
                                 EqualizerBridge.setCustomBands(next)
                             },
                             onValueChangeFinished = {
-                                onSelectPreset(EqualizerBridge.CUSTOM_PRESET)
-                                onChangeCustomBands(liveBands)
+                                isDragging = false
+                                onChangeCustomBands(latestLiveBands)
                             },
                             modifier = Modifier
                                 .weight(1f)
@@ -375,12 +389,20 @@ private fun StudioVerticalFader(
     value: Float,
     enabled: Boolean,
     accentColor: Color,
+    onDragStateChange: (Boolean) -> Unit,
     onValueChange: (Float) -> Unit,
     onValueChangeFinished: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val haptic = LocalHapticFeedback.current
     var heightPx by remember { mutableStateOf(1f) }
     val clamped = value.coerceIn(-1f, 1f)
+    val currentValue by rememberUpdatedState(clamped)
+    val latestOnDragStateChange by rememberUpdatedState(onDragStateChange)
+    val latestOnValueChange by rememberUpdatedState(onValueChange)
+    val latestOnValueChangeFinished by rememberUpdatedState(onValueChangeFinished)
+    val latestHaptic by rememberUpdatedState(haptic)
+
     val dbText = remember(clamped) {
         val db = (clamped * 15f).roundToInt()
         when {
@@ -409,20 +431,62 @@ private fun StudioVerticalFader(
                 .height(176.dp)
                 .onSizeChanged { heightPx = it.height.toFloat().coerceAtLeast(1f) }
                 .pointerInput(enabled) {
-                    detectTapGestures { offset ->
-                        val frac = 1f - (offset.y / heightPx).coerceIn(0f, 1f)
-                        onValueChange((frac * 2f - 1f).coerceIn(-1f, 1f))
-                        onValueChangeFinished()
-                    }
+                    detectTapGestures(
+                        onDoubleTap = {
+                            if (currentValue != 0f) {
+                                latestHaptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            }
+                            latestOnDragStateChange(true)
+                            latestOnValueChange(0f)
+                            latestOnValueChangeFinished()
+                        },
+                        onTap = { offset ->
+                            val raw = ((1f - (offset.y / heightPx).coerceIn(0f, 1f)) * 2f - 1f).coerceIn(-1f, 1f)
+                            val snapped = EqualizerBridge.snapCenterDetent(raw)
+                            if (snapped == 0f || snapped == 1f || snapped == -1f) {
+                                latestHaptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            }
+                            latestOnDragStateChange(true)
+                            latestOnValueChange(snapped)
+                            latestOnValueChangeFinished()
+                        },
+                    )
                 }
                 .pointerInput(enabled) {
+                    var lastDetent = Int.MIN_VALUE
                     detectVerticalDragGestures(
-                        onDragEnd = { onValueChangeFinished() },
-                        onDragCancel = { onValueChangeFinished() },
+                        onDragStart = {
+                            lastDetent = when (currentValue) {
+                                0f -> 0
+                                1f -> 1
+                                -1f -> -1
+                                else -> Int.MIN_VALUE
+                            }
+                            latestOnDragStateChange(true)
+                        },
+                        onDragEnd = {
+                            lastDetent = Int.MIN_VALUE
+                            latestOnValueChangeFinished()
+                        },
+                        onDragCancel = {
+                            lastDetent = Int.MIN_VALUE
+                            latestOnValueChangeFinished()
+                        },
                     ) { change, _ ->
                         change.consume()
-                        val frac = 1f - (change.position.y / heightPx).coerceIn(0f, 1f)
-                        onValueChange((frac * 2f - 1f).coerceIn(-1f, 1f))
+                        val raw = ((1f - (change.position.y / heightPx).coerceIn(0f, 1f)) * 2f - 1f).coerceIn(-1f, 1f)
+                        val snapped = EqualizerBridge.snapCenterDetent(raw)
+                        val detentNow = when (snapped) {
+                            0f -> 0
+                            1f -> 1
+                            -1f -> -1
+                            else -> Int.MIN_VALUE
+                        }
+                        if (detentNow != Int.MIN_VALUE && detentNow != lastDetent) {
+                            latestHaptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        }
+                        lastDetent = detentNow
+                        latestOnValueChange(snapped)
                     }
                 },
             contentAlignment = Alignment.Center,

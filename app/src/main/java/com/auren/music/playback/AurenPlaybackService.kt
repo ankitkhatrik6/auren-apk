@@ -23,7 +23,11 @@ import androidx.media3.session.MediaSessionService
 import com.auren.music.AurenApplication
 import com.auren.music.MainActivity
 import com.auren.music.R
+import com.auren.music.data.local.db.PlaybackStateEntity
 import com.auren.music.domain.model.RepeatMode
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeoutOrNull
 
 object NotificationMetadataFormatter {
     fun computeArtistLine(trackArtist: String?, activeLyric: String?): String {
@@ -42,6 +46,13 @@ object NotificationMetadataFormatter {
         val hasPrevious = true
         val hasNext = currentIndex < queueSize - 1 || repeatMode == RepeatMode.ALL
         return hasPrevious to hasNext
+    }
+
+    fun clampResumePositionMs(positionMs: Long, durationMs: Long): Long {
+        val safePos = positionMs.coerceAtLeast(0L)
+        return if (durationMs > 0L) {
+            safePos.coerceAtMost((durationMs - 200L).coerceAtLeast(0L))
+        } else safePos
     }
 }
 
@@ -170,9 +181,48 @@ class AurenPlaybackService : MediaSessionService() {
 
     override fun onTaskRemoved(rootIntent: Intent?) {
         val player = exoPlayer
-        if (player == null || !player.playWhenReady || player.mediaItemCount == 0) {
-            stopSelf()
+        val app = application as? AurenApplication
+        if (player != null && app != null && player.mediaItemCount > 0) {
+            val savedPos = player.currentPosition.coerceAtLeast(0L)
+            val savedTrackKey = player.currentMediaItem?.mediaId
+            runCatching {
+                runBlocking(Dispatchers.IO) {
+                    withTimeoutOrNull(500L) {
+                        val queueDao = app.container.database.queueDao()
+                        val existing = queueDao.getPlaybackState()
+                        val queueItem = savedTrackKey?.let { key ->
+                            queueDao.getQueueItems().firstOrNull { it.trackCompositeKey == key }
+                        }
+                        queueDao.savePlaybackState(
+                            PlaybackStateEntity(
+                                id = 1,
+                                currentQueueId = queueItem?.queueId ?: existing?.currentQueueId,
+                                currentTrackKey = savedTrackKey ?: existing?.currentTrackKey,
+                                positionMs = savedPos,
+                                repeatMode = existing?.repeatMode ?: RepeatMode.OFF.name,
+                                isShuffleEnabled = existing?.isShuffleEnabled ?: player.shuffleModeEnabled,
+                                updatedAtEpochMs = System.currentTimeMillis(),
+                            )
+                        )
+                    }
+                }
+            }
         }
+        runCatching {
+            player?.playWhenReady = false
+            player?.pause()
+            player?.stop()
+            player?.clearMediaItems()
+        }
+        runCatching {
+            stopForeground(STOP_FOREGROUND_REMOVE)
+        }
+        runCatching {
+            val nm = getSystemService(NotificationManager::class.java)
+            nm?.cancel(NOTIFICATION_ID)
+        }
+        stopSelf()
+        super.onTaskRemoved(rootIntent)
     }
 
     override fun onDestroy() {
@@ -234,6 +284,24 @@ object EqualizerBridge {
 
     fun clampBands(bands: List<Float>): List<Float> =
         (0 until 5).map { idx -> (bands.getOrNull(idx) ?: 0f).coerceIn(-1f, 1f) }
+
+    fun updateBand(bands: List<Float>, index: Int, value: Float): List<Float> {
+        val clamped = clampBands(bands).toMutableList()
+        if (index in clamped.indices) {
+            clamped[index] = value.coerceIn(-1f, 1f)
+        }
+        return clamped
+    }
+
+    fun snapCenterDetent(raw: Float, threshold: Float = 0.035f): Float {
+        val clamped = raw.coerceIn(-1f, 1f)
+        return when {
+            kotlin.math.abs(clamped) <= threshold -> 0f
+            clamped >= 1f - 0.02f -> 1f
+            clamped <= -1f + 0.02f -> -1f
+            else -> clamped
+        }
+    }
 
     fun formatDb(normalized: Float): String {
         val db = (normalized.coerceIn(-1f, 1f) * MAX_DB_DISPLAY)

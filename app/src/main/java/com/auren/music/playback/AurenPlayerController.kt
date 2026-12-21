@@ -282,12 +282,18 @@ class AurenPlayerController(
         playIndex(index, autoPlay = true, rebuildTimeline = false)
     }
 
-    private fun playIndex(index: Int, autoPlay: Boolean = true, rebuildTimeline: Boolean = false) {
+    private fun playIndex(
+        index: Int,
+        autoPlay: Boolean = true,
+        rebuildTimeline: Boolean = false,
+        startPositionMs: Long = 0L,
+    ) {
         val item = _state.value.queue.getOrNull(index) ?: return
         val track = item.track
+        val safeStartMs = NotificationMetadataFormatter.clampResumePositionMs(startPositionMs, track.durationMs)
         streamResolveJob?.cancel()
         lastNotifLyricLine = null
-        _positionMs.value = 0L
+        _positionMs.value = safeStartMs
 
         _state.update {
             it.copy(
@@ -299,7 +305,7 @@ class AurenPlayerController(
             )
         }
         loadMetadataSideEffects(track)
-        persistPlaybackState()
+        persistPlaybackState(overridePositionMs = safeStartMs)
 
         val ctrl = mediaController
         // Local files can load immediately without async resolution delay.
@@ -312,6 +318,7 @@ class AurenPlayerController(
                 resolvedOverride = mapOf(track.compositeKey to (localUri to null)),
                 forceRebuild = rebuildTimeline,
                 autoPlay = autoPlay,
+                startPositionMs = safeStartMs,
             )
             _state.update {
                 it.copy(isResolvingStream = false, streamNotice = null, streamRequiresAttestation = false)
@@ -320,10 +327,20 @@ class AurenPlayerController(
             return
         }
 
-        resolveTrackAtIndex(index, autoPlay = autoPlay, forceRebuild = rebuildTimeline)
+        resolveTrackAtIndex(
+            index = index,
+            autoPlay = autoPlay,
+            forceRebuild = rebuildTimeline,
+            startPositionMs = safeStartMs,
+        )
     }
 
-    private fun resolveTrackAtIndex(index: Int, autoPlay: Boolean, forceRebuild: Boolean = false) {
+    private fun resolveTrackAtIndex(
+        index: Int,
+        autoPlay: Boolean,
+        forceRebuild: Boolean = false,
+        startPositionMs: Long = 0L,
+    ) {
         val item = _state.value.queue.getOrNull(index) ?: return
         val track = item.track
         streamResolveJob?.cancel()
@@ -333,8 +350,13 @@ class AurenPlayerController(
 
         streamResolveJob = scope.launch {
             val settings = settingsStore.settings.first()
+            EqualizerBridge.lastCustomBands = settings.equalizerCustomBands
             EqualizerBridge.setEnabled(settings.equalizerEnabled)
-            EqualizerBridge.setPreset(settings.equalizerPreset)
+            if (settings.equalizerPreset.equals(EqualizerBridge.CUSTOM_PRESET, ignoreCase = true)) {
+                EqualizerBridge.setCustomBands(settings.equalizerCustomBands)
+            } else {
+                EqualizerBridge.setPreset(settings.equalizerPreset)
+            }
 
             val preferHigh = settings.audioQuality != AudioQualityPreference.LOW
             val resolved = playbackRepo.resolveStream(track, preferHigh)
@@ -362,6 +384,7 @@ class AurenPlayerController(
                         resolvedOverride = mapOf(track.compositeKey to (Uri.parse(resolved.uri) to resolved.mimeType)),
                         forceRebuild = forceRebuild,
                         autoPlay = autoPlay,
+                        startPositionMs = startPositionMs,
                     )
                     _state.update {
                         it.copy(
@@ -394,9 +417,12 @@ class AurenPlayerController(
         resolvedOverride: Map<String, Pair<Uri, String?>> = emptyMap(),
         forceRebuild: Boolean = false,
         autoPlay: Boolean = true,
+        startPositionMs: Long = 0L,
     ) {
         val queueIds = queue.map { it.queueId }
         val timelineMatches = !forceRebuild && loadedQueueIds == queueIds && ctrl.mediaItemCount == queue.size
+        val targetDuration = queue.getOrNull(startIndex)?.track?.durationMs ?: 0L
+        val safeStartMs = NotificationMetadataFormatter.clampResumePositionMs(startPositionMs, targetDuration)
 
         suppressTransitionResolve = true
         try {
@@ -408,9 +434,9 @@ class AurenPlayerController(
                     ctrl.replaceMediaItem(startIndex, updated)
                 }
                 if (ctrl.currentMediaItemIndex != startIndex) {
-                    ctrl.seekTo(startIndex, 0L)
+                    ctrl.seekTo(startIndex, safeStartMs)
                 } else if (override != null) {
-                    ctrl.seekTo(startIndex, 0L)
+                    ctrl.seekTo(startIndex, safeStartMs)
                 }
                 ctrl.prepare()
                 if (autoPlay) ctrl.play()
@@ -431,7 +457,7 @@ class AurenPlayerController(
                 }
                 loadedQueueIds = queueIds
                 applyRepeatAndShuffleToPlayer(ctrl, _state.value.repeatMode, _state.value.shuffleEnabled)
-                ctrl.setMediaItems(mediaItems, startIndex.coerceIn(0, mediaItems.lastIndex), 0L)
+                ctrl.setMediaItems(mediaItems, startIndex.coerceIn(0, mediaItems.lastIndex), safeStartMs)
                 ctrl.prepare()
                 if (autoPlay) ctrl.play()
             }
@@ -492,7 +518,12 @@ class AurenPlayerController(
                 if (ctrl.playbackState == Player.STATE_IDLE) ctrl.prepare()
                 ctrl.play()
             }
-            else -> playIndex(s.currentIndex.coerceAtLeast(0), autoPlay = true, rebuildTimeline = loadedQueueIds.isEmpty())
+            else -> playIndex(
+                index = s.currentIndex.coerceAtLeast(0),
+                autoPlay = true,
+                rebuildTimeline = loadedQueueIds.isEmpty(),
+                startPositionMs = _positionMs.value,
+            )
         }
     }
 
@@ -854,9 +885,14 @@ class AurenPlayerController(
         }
     }
 
-    private fun persistPlaybackState() {
+    private fun persistPlaybackState(overridePositionMs: Long? = null) {
         val s = _state.value
-        val pos = _positionMs.value
+        val livePos = mediaController?.let { ctrl ->
+            if (ctrl.mediaItemCount > 0 && ctrl.currentMediaItem?.localConfiguration?.uri?.scheme != PLACEHOLDER_SCHEME) {
+                ctrl.currentPosition.coerceAtLeast(0L)
+            } else null
+        }
+        val pos = overridePositionMs ?: livePos ?: _positionMs.value
         scope.launch {
             queueDao.savePlaybackState(
                 PlaybackStateEntity(
