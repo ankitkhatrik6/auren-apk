@@ -46,3 +46,4 @@ jobs:
         with:
           name: auren-debug-apk
           path: app/build/outputs/apk/debug/*.apk
+          retention-days: 3
