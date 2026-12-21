@@ -48,18 +48,33 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          APK_PATH=$(ls app/build/outputs/apk/debug/*.apk | head -n 1)
-          if [ -z "$APK_PATH" ]; then
-            echo "No debug APK found" >&2
+          set -euo pipefail
+          ls -lh app/build/outputs/apk/debug/
+          APK_PATH=$(find app/build/outputs/apk/debug -maxdepth 1 -name '*.apk' | head -n 1)
+          if [ -z "$APK_PATH" ] || [ ! -s "$APK_PATH" ]; then
+            echo "No non-empty debug APK found in app/build/outputs/apk/debug/" >&2
             exit 1
           fi
-          if gh release view latest-debug >/dev/null 2>&1; then
-            gh release upload latest-debug "$APK_PATH" --clobber
-            gh release edit latest-debug --notes "Latest debug build from commit ${{ github.sha }}"
-          else
-            gh release create latest-debug "$APK_PATH" \
-              --prerelease \
+          TAG="latest-debug"
+          if ! gh release view "$TAG" --repo "${{ github.repository }}" >/dev/null 2>&1; then
+            gh release create "$TAG" \
+              --repo "${{ github.repository }}" \
+              --draft \
               --target "${{ github.sha }}" \
               --title "Latest Debug APK" \
               --notes "Latest debug build from commit ${{ github.sha }}"
           fi
+          gh release upload "$TAG" "$APK_PATH" \
+            --repo "${{ github.repository }}" \
+            --clobber
+          ASSET_COUNT=$(gh release view "$TAG" --repo "${{ github.repository }}" --json assets --jq '.assets | length')
+          if [ "$ASSET_COUNT" -lt 1 ]; then
+            echo "Release asset upload verification failed (0 assets on $TAG)" >&2
+            exit 1
+          fi
+          gh release edit "$TAG" \
+            --repo "${{ github.repository }}" \
+            --draft=false \
+            --prerelease=false \
+            --notes "Latest debug build from commit ${{ github.sha }}"
+          echo "Published $APK_PATH to release $TAG ($ASSET_COUNT asset(s))."
