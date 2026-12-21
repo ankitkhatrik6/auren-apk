@@ -10,6 +10,8 @@ on:
 jobs:
   build-and-test:
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -41,9 +43,23 @@ jobs:
       - name: Build Debug APK
         run: ./gradlew :app:assembleDebug --no-daemon
 
-      - name: Upload Debug APK artifact
-        uses: actions/upload-artifact@v4
-        with:
-          name: auren-debug-apk
-          path: app/build/outputs/apk/debug/*.apk
-          retention-days: 3
+      - name: Publish Debug APK to GitHub Releases
+        if: github.event_name != 'pull_request'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          APK_PATH=$(ls app/build/outputs/apk/debug/*.apk | head -n 1)
+          if [ -z "$APK_PATH" ]; then
+            echo "No debug APK found" >&2
+            exit 1
+          fi
+          if gh release view latest-debug >/dev/null 2>&1; then
+            gh release upload latest-debug "$APK_PATH" --clobber
+            gh release edit latest-debug --notes "Latest debug build from commit ${{ github.sha }}"
+          else
+            gh release create latest-debug "$APK_PATH" \
+              --prerelease \
+              --target "${{ github.sha }}" \
+              --title "Latest Debug APK" \
+              --notes "Latest debug build from commit ${{ github.sha }}"
+          fi
