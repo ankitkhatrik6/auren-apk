@@ -154,6 +154,20 @@ class AurenAppContainer(context: Context) {
         return true
     }
 
+    val homeFeedCacheDir: java.io.File get() = appContext.cacheDir
+
+    fun computeDirectoryBytes(name: String): Long = runCatching {
+        val dir = appContext.cacheDir.resolve(name)
+        if (!dir.exists()) return@runCatching 0L
+        dir.walkTopDown().filter { it.isFile }.sumOf { it.length() }
+    }.getOrDefault(0L)
+
+    fun clearImageCaches() {
+        runCatching { imageLoader.memoryCache?.clear() }
+        runCatching { imageLoader.diskCache?.clear() }
+        prefetchedArtworkUrls.clear()
+    }
+
     val database: AurenDatabase by lazy { AurenDatabase.getInstance(appContext) }
     val settingsStore: AurenSettingsStore by lazy { AurenSettingsStore(appContext) }
     val backupManager: BackupManager by lazy { BackupManager(database) }

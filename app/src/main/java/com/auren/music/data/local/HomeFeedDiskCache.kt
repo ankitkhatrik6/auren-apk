@@ -36,6 +36,18 @@ class HomeFeedDiskCache(context: Context) {
         }
     }
 
+    fun sizeBytes(): Long = runCatching {
+        if (cacheFile.exists()) cacheFile.length() else 0L
+    }.getOrDefault(0L)
+
+    fun clear() {
+        runCatching {
+            if (cacheFile.exists()) cacheFile.delete()
+            val tmp = File(cacheFile.parentFile, "${cacheFile.name}.tmp")
+            if (tmp.exists()) tmp.delete()
+        }
+    }
+
     companion object {
         fun encode(sections: List<HomeSection>): String {
             val arr = JSONArray()

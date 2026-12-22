@@ -119,6 +119,9 @@ interface LibraryDao {
     @Query("DELETE FROM listening_history")
     suspend fun clearHistory()
 
+    @Query("SELECT COUNT(*) FROM listening_history")
+    suspend fun countHistory(): Int
+
     @Query("SELECT * FROM favorites")
     suspend fun getAllFavorites(): List<FavoriteEntity>
 
@@ -272,6 +275,12 @@ interface LyricsAndPaletteDao {
 
     @Query("DELETE FROM artwork_palettes")
     suspend fun clearPalettes()
+
+    @Query("SELECT COUNT(*) FROM lyrics_cache")
+    suspend fun countLyrics(): Int
+
+    @Query("SELECT COUNT(*) FROM artwork_palettes")
+    suspend fun countPalettes(): Int
 }
 
 @Dao

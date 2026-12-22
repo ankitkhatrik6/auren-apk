@@ -633,6 +633,29 @@ class DetailViewModel(private val container: AurenAppContainer) : ViewModel() {
     }
 }
 
+data class SettingsStorageStats(
+    val isLoading: Boolean = true,
+    val imageCacheBytes: Long = 0L,
+    val localArtworkBytes: Long = 0L,
+    val homeFeedCacheBytes: Long = 0L,
+    val lyricsCount: Int = 0,
+    val palettesCount: Int = 0,
+    val historyCount: Int = 0,
+) {
+    val totalDiskCacheBytes: Long
+        get() = imageCacheBytes + localArtworkBytes + homeFeedCacheBytes
+
+    companion object {
+        fun formatBytes(bytes: Long): String = when {
+            bytes <= 0L -> "0 KB"
+            bytes < 1024L -> "$bytes B"
+            bytes < 1024L * 1024L -> String.format(java.util.Locale.US, "%.1f KB", bytes / 1024.0)
+            bytes < 1024L * 1024L * 1024L -> String.format(java.util.Locale.US, "%.1f MB", bytes / (1024.0 * 1024.0))
+            else -> String.format(java.util.Locale.US, "%.2f GB", bytes / (1024.0 * 1024.0 * 1024.0))
+        }
+    }
+}
+
 class SettingsViewModel(private val container: AurenAppContainer) : ViewModel() {
     val settings: StateFlow<AurenSettings> = container.settingsStore.settings
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), AurenSettings())
@@ -640,10 +663,31 @@ class SettingsViewModel(private val container: AurenAppContainer) : ViewModel() 
     private val _statusMessage = MutableStateFlow<String?>(null)
     val statusMessage: StateFlow<String?> = _statusMessage.asStateFlow()
 
+    private val _storageStats = MutableStateFlow(SettingsStorageStats())
+    val storageStats: StateFlow<SettingsStorageStats> = _storageStats.asStateFlow()
+
     val innerTubeDiagnostic: String
         get() = container.innerTubeProvider.lastDiagnostic
 
     fun clearMessage() { _statusMessage.value = null }
+
+    fun refreshStorageStats() = viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) {
+        val imageBytes = container.computeDirectoryBytes("image_cache")
+        val localArtBytes = container.computeDirectoryBytes("local_artwork")
+        val feedBytes = container.homeFeedDiskCache.sizeBytes()
+        val lyricsCount = runCatching { container.database.lyricsAndPaletteDao().countLyrics() }.getOrDefault(0)
+        val palettesCount = runCatching { container.database.lyricsAndPaletteDao().countPalettes() }.getOrDefault(0)
+        val historyCount = runCatching { container.database.libraryDao().countHistory() }.getOrDefault(0)
+        _storageStats.value = SettingsStorageStats(
+            isLoading = false,
+            imageCacheBytes = imageBytes,
+            localArtworkBytes = localArtBytes,
+            homeFeedCacheBytes = feedBytes,
+            lyricsCount = lyricsCount,
+            palettesCount = palettesCount,
+            historyCount = historyCount,
+        )
+    }
 
     fun setAmoledBlack(enabled: Boolean) = viewModelScope.launch { container.settingsStore.setAmoledBlack(enabled) }
     fun setCrimsonIntensity(value: Float) = viewModelScope.launch { container.settingsStore.setCrimsonIntensity(value) }
@@ -710,27 +754,55 @@ class SettingsViewModel(private val container: AurenAppContainer) : ViewModel() 
         return !hasExistingData
     }
 
-    fun clearLyricsCache() = viewModelScope.launch {
-        container.lyricsEngine.clearCache()
-        _statusMessage.value = "Lyrics cache cleared"
+    fun clearImageCache() = viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) {
+        container.clearImageCaches()
+        _statusMessage.value = "Artwork image cache cleared"
+        refreshStorageStats()
     }
 
-    fun clearPaletteCache() = viewModelScope.launch {
+    fun clearHomeFeedCache() = viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) {
+        container.homeFeedDiskCache.clear()
+        _statusMessage.value = "Home feed cache cleared"
+        refreshStorageStats()
+    }
+
+    fun clearLyricsCache() = viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) {
+        container.lyricsEngine.clearCache()
+        _statusMessage.value = "Lyrics cache cleared"
+        refreshStorageStats()
+    }
+
+    fun clearPaletteCache() = viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) {
         container.paletteExtractor.clearMemoryCache()
         container.database.lyricsAndPaletteDao().clearPalettes()
         _statusMessage.value = "Artwork palette cache cleared"
+        refreshStorageStats()
     }
 
-    fun clearListeningHistory() = viewModelScope.launch {
+    fun clearAllCaches() = viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) {
+        container.clearImageCaches()
+        container.homeFeedDiskCache.clear()
+        container.lyricsEngine.clearCache()
+        container.paletteExtractor.clearMemoryCache()
+        container.database.lyricsAndPaletteDao().clearPalettes()
+        _statusMessage.value = "All temporary caches cleared"
+        refreshStorageStats()
+    }
+
+    fun clearListeningHistory() = viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) {
         container.libraryRepository.clearHistory()
         _statusMessage.value = "Listening history cleared"
+        refreshStorageStats()
     }
 
     suspend fun exportBackupJson(): String = container.backupManager.exportBackupJson()
 
     fun importBackupJson(json: String) = viewModelScope.launch {
         container.backupManager.importBackupJson(json)
-            .onSuccess { msg -> _statusMessage.value = msg }
+            .onSuccess { msg ->
+                _statusMessage.value = msg
+                refreshStorageStats()
+            }
             .onFailure { err -> _statusMessage.value = "Restore failed: ${err.message}" }
     }
 }

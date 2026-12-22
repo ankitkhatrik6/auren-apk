@@ -100,6 +100,7 @@ private fun AurenRoot(container: com.auren.music.di.AurenAppContainer) {
     val settingsVm: SettingsViewModel = viewModel(factory = factory)
 
     val settings by settingsVm.settings.collectAsStateWithLifecycle()
+    val storageStats by settingsVm.storageStats.collectAsStateWithLifecycle()
     val playerState by container.playerController.state.collectAsStateWithLifecycle()
     val homeState by homeVm.uiState.collectAsStateWithLifecycle()
     val recentTracks by homeVm.recentTracks.collectAsStateWithLifecycle()
@@ -331,8 +332,10 @@ private fun AurenRoot(container: com.auren.music.di.AurenAppContainer) {
                             OverlayRoute.Settings -> {
                                 SettingsScreen(
                                     settings = settings,
+                                    storageStats = storageStats,
                                     innerTubeDiagnostic = settingsVm.innerTubeDiagnostic,
                                     downloadCount = downloads.size,
+                                    onRefreshStorageStats = settingsVm::refreshStorageStats,
                                     onBack = { overlay = OverlayRoute.None },
                                     onSetAmoled = settingsVm::setAmoledBlack,
                                     onSetCrimsonIntensity = settingsVm::setCrimsonIntensity,
@@ -357,8 +360,11 @@ private fun AurenRoot(container: com.auren.music.di.AurenAppContainer) {
                                         overlay = OverlayRoute.None
                                         forceReplayOnboarding = true
                                     },
+                                    onClearImageCache = settingsVm::clearImageCache,
+                                    onClearHomeFeedCache = settingsVm::clearHomeFeedCache,
                                     onClearLyricsCache = settingsVm::clearLyricsCache,
                                     onClearPaletteCache = settingsVm::clearPaletteCache,
+                                    onClearAllCaches = settingsVm::clearAllCaches,
                                     onClearHistory = settingsVm::clearListeningHistory,
                                     onExportBackup = {
                                         scope.launch {
