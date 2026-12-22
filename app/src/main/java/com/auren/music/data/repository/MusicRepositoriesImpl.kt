@@ -158,13 +158,17 @@ class MusicDiscoveryRepositoryImpl(
     @Volatile
     private var cachedHome: List<HomeSection> = emptyList()
 
+    private val refreshCounter = java.util.concurrent.atomic.AtomicInteger(0)
+
     private val cacheWriteScope = kotlinx.coroutines.CoroutineScope(
         kotlinx.coroutines.SupervisorJob() + Dispatchers.IO
     )
 
     override fun observeHomeFeed(forceRefresh: Boolean): Flow<com.auren.music.domain.repository.HomeFeedSnapshot> =
         kotlinx.coroutines.flow.flow {
-            // Phase 0: Emit memory or disk snapshot with ZERO database/MediaStore wait
+            val generation = if (forceRefresh) refreshCounter.incrementAndGet() else refreshCounter.get()
+
+            // Phase 0: Emit memory or disk snapshot instantly on cold start (never stale-lock on forceRefresh)
             val warmRemote = if (cachedHome.isNotEmpty()) {
                 cachedHome
             } else {
@@ -173,7 +177,7 @@ class MusicDiscoveryRepositoryImpl(
                 }
             }
 
-            if (warmRemote.isNotEmpty()) {
+            if (warmRemote.isNotEmpty() && !forceRefresh) {
                 emit(
                     com.auren.music.domain.repository.HomeFeedSnapshot(
                         sections = warmRemote,
@@ -182,33 +186,28 @@ class MusicDiscoveryRepositoryImpl(
                 )
             }
 
-            // Phase 0b: Merge local history & scanned audio as soon as available
-            val baseLocal = runCatching {
-                loadLocalAndHistorySections()
+            // Phase 0b: Load history & favorites seeds (strictly NO Local Audio injected into Home)
+            val (recentTracks, favoriteTracks, recentSection) = runCatching {
+                loadHistoryAndSeeds()
             }.getOrDefault(Triple(emptyList(), emptyList(), emptyList()))
-            val recentTracks = baseLocal.first
-            val recentSection = baseLocal.second
-            val localSections = baseLocal.third
 
-            if (warmRemote.isNotEmpty()) {
-                if (recentSection.isNotEmpty() || localSections.isNotEmpty()) {
-                    emit(
-                        com.auren.music.domain.repository.HomeFeedSnapshot(
-                            sections = mergeBaseAndRemote(recentSection, warmRemote, localSections),
-                            isRefreshing = true,
-                        )
-                    )
-                }
-            } else if (recentSection.isNotEmpty() || localSections.isNotEmpty()) {
+            if (warmRemote.isNotEmpty() && recentSection.isNotEmpty() && !forceRefresh) {
                 emit(
                     com.auren.music.domain.repository.HomeFeedSnapshot(
-                        sections = recentSection + localSections,
+                        sections = mergeBaseAndRemote(recentSection, warmRemote),
+                        isRefreshing = true,
+                    )
+                )
+            } else if (recentSection.isNotEmpty() && warmRemote.isEmpty()) {
+                emit(
+                    com.auren.music.domain.repository.HomeFeedSnapshot(
+                        sections = recentSection,
                         isRefreshing = true,
                     )
                 )
             }
 
-            // Phase 1: Fast parallel primary Home + Charts fetch (no slow sequential continuations)
+            // Phase 1: Parallel primary Home + Charts fetch
             val innerTube = registry.require(ProviderId.INNERTUBE)
             val remoteResult = innerTube.getHomeSections()
             val addedTitles = HashSet<String>()
@@ -222,13 +221,18 @@ class MusicDiscoveryRepositoryImpl(
                         if (item is HomeCardItem.TrackItem) phase1TracksToCache.add(item.track)
                     }
                 }
-                val firstSpotlight = remoteSections.firstOrNull()?.items?.firstOrNull()
-                if (firstSpotlight != null && addedTitles.add("featured pick")) {
+                val spotlightPool = remoteSections.flatMap { it.items }.filterIsInstance<HomeCardItem.TrackItem>()
+                val pickedSpotlight = if (spotlightPool.isNotEmpty()) {
+                    spotlightPool[generation % spotlightPool.size]
+                } else {
+                    remoteSections.firstOrNull()?.items?.firstOrNull()
+                }
+                if (pickedSpotlight != null && addedTitles.add("featured pick")) {
                     remoteBuilt.add(
                         HomeSection(
                             id = "spotlight_featured",
                             title = "Featured pick",
-                            items = listOf(firstSpotlight),
+                            items = listOf(pickedSpotlight),
                             isSpotlight = true,
                         )
                     )
@@ -240,15 +244,14 @@ class MusicDiscoveryRepositoryImpl(
                 }
             }
 
-            if (remoteBuilt.isNotEmpty()) {
+            if (remoteBuilt.isNotEmpty() && !forceRefresh) {
                 cachedHome = remoteBuilt
                 emit(
                     com.auren.music.domain.repository.HomeFeedSnapshot(
-                        sections = mergeBaseAndRemote(recentSection, remoteBuilt, localSections),
+                        sections = mergeBaseAndRemote(recentSection, remoteBuilt),
                         isRefreshing = true,
                     )
                 )
-                // Persist asynchronously so Room & disk I/O never stall Phase 2 or UI updates
                 val snapshotForDisk = remoteBuilt.toList()
                 val tracksForDb = phase1TracksToCache.toList()
                 cacheWriteScope.launch {
@@ -257,70 +260,124 @@ class MusicDiscoveryRepositoryImpl(
                         runCatching { trackCacheDao.upsertAll(tracksForDb.map { it.toCacheEntity() }) }
                     }
                 }
-            } else if (warmRemote.isEmpty()) {
+            } else if (remoteBuilt.isEmpty() && warmRemote.isEmpty()) {
                 val err = remoteResult.exceptionOrNull()?.message
                 emit(
                     com.auren.music.domain.repository.HomeFeedSnapshot(
-                        sections = recentSection + localSections,
+                        sections = recentSection,
                         isRefreshing = false,
-                        errorMessage = err ?: if (recentSection.isEmpty() && localSections.isEmpty()) {
-                            "No discovery content returned yet. Connect online or import Local Audio."
+                        errorMessage = err ?: if (recentSection.isEmpty()) {
+                            "Unable to load discovery feed right now. Pull down to retry."
                         } else null,
                     )
                 )
                 return@flow
             }
 
-            // Phase 2: Lightweight background enrichment (capped at 4 fast parallel calls with 5s timeout)
-            val seedArtist = recentTracks.firstOrNull()?.artist?.takeIf {
-                it.isNotBlank() && !it.equals("Unknown Artist", ignoreCase = true)
-            }
-            val extraSpecs = buildList {
-                if (seedArtist != null) {
-                    add(Triple("history_mix", "Because you listened to $seedArtist", "$seedArtist songs"))
-                } else {
-                    add(Triple("global_trending", "Trending right now", "Top global hits songs"))
+            // Phase 2: Dynamic rotating enrichment — New Releases + Similar to Artist + Mood Mixes
+            val seedArtists = (recentTracks + favoriteTracks)
+                .map { it.artist.trim() }
+                .filter { it.isNotBlank() && !it.equals("Unknown Artist", ignoreCase = true) && !it.equals("Single", ignoreCase = true) }
+                .distinctBy { it.lowercase() }
+
+            val moodPool = listOf(
+                Triple("mood_chill", "Chill & late night", "chill late night music"),
+                Triple("mood_electronic", "Electronic & nocturnal", "electronic synthwave night mix"),
+                Triple("mood_hiphop", "Hip-hop & R&B", "new hip hop r&b songs"),
+                Triple("mood_indie", "Indie & alternative", "indie alternative hits"),
+                Triple("mood_pop", "Pop essentials", "top pop songs 2026"),
+                Triple("mood_soul", "Soul & jazz", "modern soul smooth jazz"),
+                Triple("mood_focus", "Focus & instrumental", "deep focus instrumental beats"),
+                Triple("mood_workout", "Workout energy", "high energy workout music"),
+                Triple("mood_acoustic", "Acoustic & stripped", "acoustic stripped sessions"),
+                Triple("mood_trending", "Global trending", "trending global music hits"),
+            )
+
+            val newReleaseQueries = listOf(
+                "new music releases 2026 albums singles",
+                "latest albums singles 2026",
+                "fresh music releases this week",
+            )
+
+            val extraSpecs = buildList<Triple<String, String, Pair<String, String>>> {
+                val nrQuery = newReleaseQueries[generation % newReleaseQueries.size]
+                add(Triple("new_releases_dynamic", "New releases", nrQuery to "Fresh albums & singles"))
+
+                if (seedArtists.isNotEmpty()) {
+                    val primaryArtist = seedArtists[generation % seedArtists.size]
+                    add(
+                        Triple(
+                            "similar_artist_primary",
+                            "Similar to $primaryArtist",
+                            "$primaryArtist similar artists songs" to "Based on your listening history",
+                        )
+                    )
                 }
-                add(Triple("chill_late_night", "Chill & late night", "Chill vibes late night music"))
-                add(Triple("pop_picks", "Pop essentials", "Best pop hits playlist"))
-                add(Triple("indie_rock", "Indie & alternative", "Indie rock alternative songs"))
+                if (seedArtists.size >= 2) {
+                    val secondaryArtist = seedArtists[(generation + 1) % seedArtists.size]
+                    add(
+                        Triple(
+                            "similar_artist_secondary",
+                            "More like $secondaryArtist",
+                            "$secondaryArtist radio mix" to "Inspired by your favorites & recents",
+                        )
+                    )
+                }
+
+                val targetMoodCount = if (seedArtists.size >= 2) 2 else 3
+                val startIdx = (generation * 2) % moodPool.size
+                for (offset in 0 until targetMoodCount) {
+                    val (id, title, q) = moodPool[(startIdx + offset * 3) % moodPool.size]
+                    add(Triple("${id}_$generation", title, q to "Curated mix for right now"))
+                }
             }
 
             val fetchedExtras = coroutineScope {
-                extraSpecs.mapIndexed { idx, (id, title, query) ->
+                extraSpecs.mapIndexed { idx, (id, title, queryAndSub) ->
+                    val (query, subtitle) = queryAndSub
                     async {
-                        val page = kotlinx.coroutines.withTimeoutOrNull(5_000L) {
+                        val page = kotlinx.coroutines.withTimeoutOrNull(5_500L) {
                             innerTube.search(query, SearchFilter.ALL, null).getOrNull()
                         } ?: return@async null
+                        val isNewReleases = id == "new_releases_dynamic"
                         val items = buildList {
-                            page.tracks.take(10).forEach { add(HomeCardItem.TrackItem(it)) }
-                            page.albums.take(4).forEach { add(HomeCardItem.AlbumItem(it)) }
-                            page.artists.take(4).forEach { add(HomeCardItem.ArtistItem(it)) }
+                            if (isNewReleases) {
+                                page.albums.take(10).forEach { add(HomeCardItem.AlbumItem(it)) }
+                                page.tracks.take(6).forEach { add(HomeCardItem.TrackItem(it)) }
+                            } else {
+                                page.tracks.take(10).forEach { add(HomeCardItem.TrackItem(it)) }
+                                page.albums.take(4).forEach { add(HomeCardItem.AlbumItem(it)) }
+                                page.artists.take(3).forEach { add(HomeCardItem.ArtistItem(it)) }
+                            }
                         }
                         if (items.isEmpty()) return@async null
                         HomeSection(
                             id = id,
                             title = title,
-                            subtitle = when (id) {
-                                "history_mix" -> "From your listening history"
-                                "global_trending" -> "Charts & popular tracks"
-                                "chill_late_night" -> "Mood collection"
-                                "pop_picks" -> "Genre spotlight"
-                                else -> "Discover more"
-                            },
+                            subtitle = subtitle,
                             items = items,
-                            isListStyle = idx == 0,
+                            isListStyle = idx == 1 && !isNewReleases,
                         )
                     }
                 }.awaitAll().filterNotNull()
             }
 
-            val finalRemote = (remoteBuilt.ifEmpty { warmRemote }).toMutableList()
-            val finalTitles = HashSet<String>().apply {
-                recentSection.forEach { add(it.title.trim().lowercase()) }
-                finalRemote.forEach { add(it.title.trim().lowercase()) }
+            // Place New Releases & Similar to Artist prominently near the top beneath Spotlight
+            val finalRemote = mutableListOf<HomeSection>()
+            val finalTitles = HashSet<String>()
+            recentSection.forEach { finalTitles.add(it.title.trim().lowercase()) }
+
+            val baseRemote = remoteBuilt.ifEmpty { warmRemote }
+            val spotlight = baseRemote.firstOrNull { it.isSpotlight }
+            if (spotlight != null && finalTitles.add(spotlight.title.trim().lowercase())) {
+                finalRemote.add(spotlight)
             }
             fetchedExtras.forEach { sec ->
+                if (finalTitles.add(sec.title.trim().lowercase())) {
+                    finalRemote.add(sec)
+                }
+            }
+            baseRemote.filterNot { it.isSpotlight }.forEach { sec ->
                 if (finalTitles.add(sec.title.trim().lowercase())) {
                     finalRemote.add(sec)
                 }
@@ -346,7 +403,7 @@ class MusicDiscoveryRepositoryImpl(
 
             emit(
                 com.auren.music.domain.repository.HomeFeedSnapshot(
-                    sections = mergeBaseAndRemote(recentSection, finalRemote, localSections),
+                    sections = mergeBaseAndRemote(recentSection, finalRemote),
                     isRefreshing = false,
                 )
             )
@@ -380,9 +437,12 @@ class MusicDiscoveryRepositoryImpl(
             }
         }
 
-    private suspend fun loadLocalAndHistorySections(): Triple<List<Track>, List<HomeSection>, List<HomeSection>> {
+    private suspend fun loadHistoryAndSeeds(): Triple<List<Track>, List<Track>, List<HomeSection>> {
         val recent = runCatching {
-            libraryDao.observeRecentlyPlayed(12).first().map { it.toDomain() }
+            libraryDao.observeRecentlyPlayed(16).first().map { it.toDomain() }
+        }.getOrDefault(emptyList())
+        val favorites = runCatching {
+            libraryDao.observeFavorites().first().map { it.toDomain() }
         }.getOrDefault(emptyList())
         val recentSection = if (recent.isNotEmpty()) {
             listOf(
@@ -394,19 +454,19 @@ class MusicDiscoveryRepositoryImpl(
                 )
             )
         } else emptyList()
-        val localSections = registry.require(ProviderId.LOCAL).getHomeSections().getOrDefault(emptyList())
-        return Triple(recent, recentSection, localSections)
+        return Triple(recent, favorites, recentSection)
     }
 
     private fun mergeBaseAndRemote(
         recentSection: List<HomeSection>,
         remoteSections: List<HomeSection>,
-        localSections: List<HomeSection>,
     ): List<HomeSection> {
-        val out = ArrayList<HomeSection>(recentSection.size + remoteSections.size + localSections.size)
+        val out = ArrayList<HomeSection>(recentSection.size + remoteSections.size)
         val seenIds = HashSet<String>()
-        (recentSection + remoteSections + localSections).forEach { sec ->
-            if (seenIds.add(sec.id)) out.add(sec)
+        (remoteSections + recentSection).forEach { sec ->
+            if (sec.id != "local_library" && !sec.id.startsWith("local_") && seenIds.add(sec.id)) {
+                out.add(sec)
+            }
         }
         return out
     }

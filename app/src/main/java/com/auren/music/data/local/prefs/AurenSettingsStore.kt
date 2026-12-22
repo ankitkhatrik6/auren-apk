@@ -10,6 +10,7 @@ import androidx.datastore.preferences.preferencesDataStore
 import com.auren.music.domain.model.DownloadQualityPreference
 import com.auren.music.domain.model.LibrarySortOrder
 import com.auren.music.domain.model.LyricsSourceId
+import com.auren.music.domain.model.MiniPlayerStyle
 import com.auren.music.domain.model.PlayerArtworkStyle
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
@@ -28,6 +29,7 @@ data class AurenSettings(
     val dynamicArtworkColors: Boolean = true,
     val reducedMotion: Boolean = false,
     val playerArtworkStyle: PlayerArtworkStyle = PlayerArtworkStyle.FULL,
+    val miniPlayerStyle: MiniPlayerStyle = MiniPlayerStyle.MODERN,
     val audioQuality: AudioQualityPreference = AudioQualityPreference.HIGH,
     val downloadQuality: DownloadQualityPreference = DownloadQualityPreference.HIGH,
     val gaplessPlayback: Boolean = true,
@@ -56,6 +58,7 @@ class AurenSettingsStore(private val context: Context) {
         val DYNAMIC_COLORS = booleanPreferencesKey("dynamic_artwork_colors")
         val REDUCED_MOTION = booleanPreferencesKey("reduced_motion")
         val ARTWORK_STYLE = stringPreferencesKey("player_artwork_style")
+        val MINI_PLAYER_STYLE = stringPreferencesKey("mini_player_style")
         val AUDIO_QUALITY = stringPreferencesKey("audio_quality")
         val DOWNLOAD_QUALITY = stringPreferencesKey("download_quality")
         val GAPLESS = booleanPreferencesKey("gapless_playback")
@@ -84,6 +87,7 @@ class AurenSettingsStore(private val context: Context) {
             dynamicArtworkColors = prefs[Keys.DYNAMIC_COLORS] ?: true,
             reducedMotion = prefs[Keys.REDUCED_MOTION] ?: false,
             playerArtworkStyle = PlayerArtworkStyle.fromKey(prefs[Keys.ARTWORK_STYLE]),
+            miniPlayerStyle = MiniPlayerStyle.fromKey(prefs[Keys.MINI_PLAYER_STYLE]),
             audioQuality = prefs[Keys.AUDIO_QUALITY]?.let { name ->
                 AudioQualityPreference.entries.firstOrNull { it.name == name }
             } ?: AudioQualityPreference.HIGH,
@@ -128,6 +132,10 @@ class AurenSettingsStore(private val context: Context) {
 
     suspend fun setPlayerArtworkStyle(style: PlayerArtworkStyle) {
         context.aurenDataStore.edit { it[Keys.ARTWORK_STYLE] = style.name }
+    }
+
+    suspend fun setMiniPlayerStyle(style: MiniPlayerStyle) {
+        context.aurenDataStore.edit { it[Keys.MINI_PLAYER_STYLE] = style.name }
     }
 
     suspend fun setAudioQuality(quality: AudioQualityPreference) {

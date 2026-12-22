@@ -61,6 +61,7 @@ import com.auren.music.data.local.prefs.AurenSettings
 import com.auren.music.domain.model.DownloadQualityPreference
 import com.auren.music.domain.model.LibrarySortOrder
 import com.auren.music.domain.model.LyricsSourceId
+import com.auren.music.domain.model.MiniPlayerStyle
 import com.auren.music.domain.model.PlayerArtworkStyle
 import com.auren.music.playback.EqualizerBridge
 import com.auren.music.ui.components.AurenDefaultCoverArt
@@ -170,6 +171,7 @@ fun PlaybackSettingsContent(
 @Composable
 fun AudioSettingsContent(
     settings: AurenSettings,
+    isPlaying: Boolean,
     accent: Color,
     onSetEqEnabled: (Boolean) -> Unit,
     onSetEqPreset: (String) -> Unit,
@@ -183,6 +185,7 @@ fun AudioSettingsContent(
         equalizerEnabled = settings.equalizerEnabled,
         presetName = settings.equalizerPreset,
         customBands = settings.equalizerCustomBands,
+        isPlaying = isPlaying,
         accent = accent,
         expanded = true,
         onClick = onOpenManualEq,
@@ -298,19 +301,110 @@ fun AudioSettingsContent(
 @Composable
 fun AppearanceSettingsContent(
     settings: AurenSettings,
+    currentTrack: com.auren.music.domain.model.Track?,
+    isPlaying: Boolean,
+    durationMs: Long,
+    positionMsFlow: kotlinx.coroutines.flow.StateFlow<Long>,
     accent: Color,
     onSetAmoled: (Boolean) -> Unit,
     onSetDynamicColors: (Boolean) -> Unit,
     onSetReducedMotion: (Boolean) -> Unit,
     onSetArtworkStyle: (PlayerArtworkStyle) -> Unit,
+    onSetMiniPlayerStyle: (MiniPlayerStyle) -> Unit,
     onSetCrimsonIntensity: (Float) -> Unit,
 ) {
+    val haptics = LocalHapticFeedback.current
+
     SettingsMiniThemePreviewCard(
         settings = settings,
+        currentTrack = currentTrack,
+        isPlaying = isPlaying,
+        durationMs = durationMs,
+        positionMsFlow = positionMsFlow,
         accent = accent,
         expanded = true,
         onClick = {},
     )
+
+    Spacer(Modifier.height(18.dp))
+    SettingsSectionLabel("MINI-PLAYER DESIGN")
+    SettingsMiniPlayerPreviewCard(
+        style = settings.miniPlayerStyle,
+        currentTrack = currentTrack,
+        isPlaying = isPlaying,
+        durationMs = durationMs,
+        positionMsFlow = positionMsFlow,
+        accent = accent,
+    )
+    Spacer(Modifier.height(10.dp))
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        MiniPlayerStyle.entries.chunked(2).forEach { rowStyles ->
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                rowStyles.forEach { style ->
+                    val selected = settings.miniPlayerStyle == style
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .heightIn(min = 58.dp)
+                            .clip(RoundedCornerShape(16.dp))
+                            .background(
+                                if (selected) accent.copy(alpha = 0.16f) else Color(0xFF121216),
+                            )
+                            .border(
+                                width = if (selected) 1.2.dp else 0.75.dp,
+                                color = if (selected) accent.copy(alpha = 0.55f) else Color.White.copy(alpha = 0.08f),
+                                shape = RoundedCornerShape(16.dp),
+                            )
+                            .clickable {
+                                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                onSetMiniPlayerStyle(style)
+                            }
+                            .padding(horizontal = 14.dp, vertical = 12.dp)
+                            .testTag("settings_mini_player_style_${style.name.lowercase()}"),
+                        contentAlignment = Alignment.CenterStart,
+                    ) {
+                        Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Text(
+                                    text = style.label,
+                                    style = MaterialTheme.typography.titleSmall.copy(
+                                        fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                                    ),
+                                    color = if (selected) AurenTextPrimary else AurenTextSecondary,
+                                    maxLines = 1,
+                                )
+                                Box(
+                                    modifier = Modifier
+                                        .size(8.dp)
+                                        .clip(CircleShape)
+                                        .background(if (selected) accent else Color.White.copy(alpha = 0.16f)),
+                                )
+                            }
+                            Text(
+                                text = when (style) {
+                                    MiniPlayerStyle.FLAT -> "Edge-to-edge bar"
+                                    MiniPlayerStyle.MODERN -> "Frosted card"
+                                    MiniPlayerStyle.FLOATING -> "Elevated glow pill"
+                                    MiniPlayerStyle.ROUNDED -> "Capsule & circle art"
+                                },
+                                style = MaterialTheme.typography.labelSmall,
+                                color = if (selected) accent else AurenTextMuted,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
 
     Spacer(Modifier.height(18.dp))
     SettingsSectionLabel("CANVAS & MOTION")
@@ -692,96 +786,4 @@ fun StorageSettingsContent(
     }
 }
 
-@Composable
-fun AboutSettingsContent(
-    innerTubeDiagnostic: String,
-    accent: Color,
-    onReplayOnboarding: () -> Unit,
-    onOpenLicenses: () -> Unit,
-) {
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(24.dp))
-            .background(
-                Brush.verticalGradient(
-                    listOf(Color(0xFF18181E), Color(0xFF0E0E12)),
-                ),
-            )
-            .border(0.8.dp, accent.copy(alpha = 0.22f), RoundedCornerShape(24.dp))
-            .padding(22.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-    ) {
-        AurenDefaultCoverArt(
-            modifier = Modifier
-                .size(72.dp)
-                .clip(RoundedCornerShape(20.dp))
-                .border(0.8.dp, Color.White.copy(alpha = 0.14f), RoundedCornerShape(20.dp)),
-        )
-        Spacer(Modifier.height(14.dp))
-        Text(
-            text = "AUREN",
-            style = AurenEditorialType.wordmark,
-            color = AurenTextPrimary,
-        )
-        Spacer(Modifier.height(4.dp))
-        Text(
-            text = "Pure sound. Zero noise.",
-            style = MaterialTheme.typography.bodySmall,
-            color = AurenTextSecondary,
-        )
-        Spacer(Modifier.height(12.dp))
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Box(
-                modifier = Modifier
-                    .clip(RoundedCornerShape(8.dp))
-                    .background(accent.copy(alpha = 0.15f))
-                    .padding(horizontal = 10.dp, vertical = 4.dp),
-            ) {
-                Text(
-                    text = "v${BuildConfig.VERSION_NAME}",
-                    style = AurenEditorialType.tabularMeta.copy(fontWeight = FontWeight.SemiBold),
-                    color = accent,
-                )
-            }
-            Box(
-                modifier = Modifier
-                    .clip(RoundedCornerShape(8.dp))
-                    .background(Color.White.copy(alpha = 0.07f))
-                    .padding(horizontal = 10.dp, vertical = 4.dp),
-            ) {
-                Text(
-                    text = BuildConfig.APPLICATION_ID,
-                    style = AurenEditorialType.tabularMeta,
-                    color = AurenTextSecondary,
-                )
-            }
-        }
-        Spacer(Modifier.height(12.dp))
-        Text(
-            text = innerTubeDiagnostic.ifBlank { "Local-first editorial player • Media3 ExoPlayer" },
-            style = MaterialTheme.typography.bodySmall,
-            color = AurenTextMuted,
-        )
-    }
 
-    Spacer(Modifier.height(18.dp))
-    SettingsSectionLabel("RESOURCES")
-    SettingsGlassCard {
-        SettingsActionRow(
-            icon = Icons.Filled.AutoAwesome,
-            title = "Replay onboarding",
-            subtitle = "Revisit AUREN's 3-page introduction anytime",
-            accentTint = accent,
-            tag = "settings_replay_onboarding",
-            onClick = onReplayOnboarding,
-        )
-        SettingsRowDivider()
-        SettingsActionRow(
-            icon = Icons.Filled.Info,
-            title = "Open-source licenses & credits",
-            subtitle = "Compose, Media3, Coil, Room, Palette, LRCLIB",
-            onClick = onOpenLicenses,
-        )
-    }
-}

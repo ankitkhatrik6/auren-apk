@@ -83,6 +83,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -100,6 +101,7 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil.compose.AsyncImage
 import com.auren.music.R
+import com.auren.music.domain.model.MiniPlayerStyle
 import com.auren.music.domain.model.PlaylistSummary
 import com.auren.music.domain.model.ProviderId
 import com.auren.music.domain.model.Track
@@ -413,120 +415,49 @@ fun FloatingBottomChrome(
     onTogglePlayPause: () -> Unit,
     onNext: () -> Unit,
     modifier: Modifier = Modifier,
+    miniPlayerStyle: MiniPlayerStyle = MiniPlayerStyle.MODERN,
 ) {
     val extras = LocalAurenColors.current
     Column(
         modifier = modifier
             .fillMaxWidth()
             .windowInsetsPadding(WindowInsets.navigationBars)
-            .padding(horizontal = 14.dp, vertical = 10.dp),
+            .padding(vertical = 10.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        // Floating Liquid Glass Mini-Player
         val activeTrack = playerState.currentTrack
         if (activeTrack != null) {
-            val interaction = remember { MutableInteractionSource() }
-            LiquidGlassSurface(
+            val horizontalPad = when (miniPlayerStyle) {
+                MiniPlayerStyle.FLAT -> 0.dp
+                MiniPlayerStyle.FLOATING -> 22.dp
+                MiniPlayerStyle.MODERN, MiniPlayerStyle.ROUNDED -> 14.dp
+            }
+            AurenMiniPlayerBar(
+                style = miniPlayerStyle,
+                title = activeTrack.title,
+                subtitle = playerState.streamNotice ?: activeTrack.artist,
+                artworkUrl = activeTrack.artworkUrl,
+                isPlaying = playerState.isPlaying,
+                isResolvingStream = playerState.isResolvingStream,
+                isNoticeWarning = playerState.streamNotice != null,
+                durationMs = playerState.durationMs,
+                positionMsFlow = positionMsFlow,
+                accentColor = extras.adaptive.vibrant,
+                onOpenPlayer = onOpenPlayer,
+                onTogglePlayPause = onTogglePlayPause,
+                onOpenQueue = onOpenQueue,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(64.dp)
-                    .aurenPressScale(interaction, 0.985f)
-                    .clickable(
-                        interactionSource = interaction,
-                        indication = null,
-                        onClick = onOpenPlayer,
-                    )
+                    .padding(horizontal = horizontalPad)
                     .testTag("mini_player"),
-                shape = RoundedCornerShape(20.dp),
-                tintAlpha = 0.14f,
-                baseAlpha = 0.80f,
-                elevated = true,
-                blurRadius = 20.dp,
-            ) {
-                Box(modifier = Modifier.fillMaxSize()) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .padding(start = 10.dp, end = 6.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        AurenArtwork(
-                            url = activeTrack.artworkUrl,
-                            contentDescription = stringResource(R.string.cd_artwork),
-                            cornerRadius = 12.dp,
-                            targetSizePx = 220,
-                            modifier = Modifier.size(44.dp),
-                        )
-                        Spacer(Modifier.width(12.dp))
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = activeTrack.title,
-                                style = MaterialTheme.typography.titleMedium.copy(fontSize = 14.sp),
-                                color = AurenTextPrimary,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                            Text(
-                                text = playerState.streamNotice ?: activeTrack.artist,
-                                style = MaterialTheme.typography.bodySmall,
-                                color = if (playerState.streamNotice != null) extras.warning else AurenTextSecondary,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                        }
-                        if (playerState.isResolvingStream) {
-                            CircularProgressIndicator(
-                                modifier = Modifier
-                                    .padding(horizontal = 12.dp)
-                                    .size(20.dp),
-                                strokeWidth = 2.dp,
-                                color = extras.adaptive.vibrant,
-                            )
-                        } else {
-                            IconButton(
-                                onClick = onTogglePlayPause,
-                                modifier = Modifier.testTag("mini_play_pause"),
-                            ) {
-                                Icon(
-                                    imageVector = if (playerState.isPlaying) Icons.Filled.Pause else Icons.Filled.PlayArrow,
-                                    contentDescription = stringResource(
-                                        if (playerState.isPlaying) R.string.cd_pause else R.string.cd_play
-                                    ),
-                                    tint = AurenTextPrimary,
-                                    modifier = Modifier.size(24.dp),
-                                )
-                            }
-                        }
-                        IconButton(
-                            onClick = onOpenQueue,
-                            modifier = Modifier.testTag("mini_queue"),
-                        ) {
-                            Icon(
-                                imageVector = Icons.AutoMirrored.Filled.QueueMusic,
-                                contentDescription = stringResource(R.string.cd_queue),
-                                tint = AurenTextSecondary,
-                                modifier = Modifier.size(21.dp),
-                            )
-                        }
-                    }
-
-                    // Isolated leaf progress hairline so ticks never recompose parent chrome
-                    MiniPlayerProgressBar(
-                        positionMsFlow = positionMsFlow,
-                        durationMs = playerState.durationMs,
-                        accentColor = extras.adaptive.vibrant,
-                        modifier = Modifier
-                            .align(Alignment.BottomStart)
-                            .padding(horizontal = 14.dp),
-                    )
-                }
-            }
+            )
         }
 
         // Exact 4-Tab Floating Liquid Glass Navigation Dock
         LiquidGlassSurface(
             modifier = Modifier
                 .fillMaxWidth()
+                .padding(horizontal = 14.dp)
                 .height(64.dp),
             shape = RoundedCornerShape(32.dp),
             tintAlpha = 0.09f,
@@ -600,6 +531,265 @@ fun FloatingBottomChrome(
                         }
                     }
                 }
+            }
+        }
+    }
+}
+
+/**
+ * Reusable mini-player bar supporting all 4 AUREN styles (Flat, Modern, Floating, Rounded).
+ * Shared between the live bottom dock and the Appearance Settings live preview card.
+ */
+@Composable
+fun AurenMiniPlayerBar(
+    style: MiniPlayerStyle,
+    title: String,
+    subtitle: String,
+    artworkUrl: String?,
+    isPlaying: Boolean,
+    isResolvingStream: Boolean = false,
+    isNoticeWarning: Boolean = false,
+    durationMs: Long,
+    positionMsFlow: StateFlow<Long>,
+    accentColor: Color,
+    onOpenPlayer: () -> Unit,
+    onTogglePlayPause: () -> Unit,
+    onOpenQueue: () -> Unit,
+    modifier: Modifier = Modifier,
+    enableBlur: Boolean = true,
+) {
+    val extras = LocalAurenColors.current
+    val interaction = remember { MutableInteractionSource() }
+    val heightDp = when (style) {
+        MiniPlayerStyle.FLAT -> 60.dp
+        MiniPlayerStyle.MODERN -> 64.dp
+        MiniPlayerStyle.FLOATING -> 60.dp
+        MiniPlayerStyle.ROUNDED -> 60.dp
+    }
+    val artworkSize = if (style == MiniPlayerStyle.ROUNDED || style == MiniPlayerStyle.FLOATING) 42.dp else 44.dp
+    val artworkRadius = when (style) {
+        MiniPlayerStyle.FLAT -> 6.dp
+        MiniPlayerStyle.MODERN -> 12.dp
+        MiniPlayerStyle.FLOATING -> 14.dp
+        MiniPlayerStyle.ROUNDED -> 21.dp
+    }
+    val isCircularArt = style == MiniPlayerStyle.ROUNDED
+
+    val innerContent: @Composable () -> Unit = {
+        Box(modifier = Modifier.fillMaxSize()) {
+            Row(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(
+                        start = when (style) {
+                            MiniPlayerStyle.FLAT -> 14.dp
+                            MiniPlayerStyle.ROUNDED -> 9.dp
+                            else -> 10.dp
+                        },
+                        end = if (style == MiniPlayerStyle.FLAT) 8.dp else 4.dp,
+                    ),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(artworkSize)
+                        .then(
+                            if (style == MiniPlayerStyle.FLOATING) {
+                                Modifier.border(1.dp, accentColor.copy(alpha = 0.42f), RoundedCornerShape(artworkRadius))
+                            } else {
+                                Modifier
+                            }
+                        ),
+                ) {
+                    AurenArtwork(
+                        url = artworkUrl,
+                        contentDescription = stringResource(R.string.cd_artwork),
+                        cornerRadius = artworkRadius,
+                        isCircular = isCircularArt,
+                        targetSizePx = 220,
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                }
+                Spacer(Modifier.width(12.dp))
+                Column(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.Center,
+                ) {
+                    Text(
+                        text = title,
+                        style = MaterialTheme.typography.titleMedium.copy(fontSize = 14.sp),
+                        color = AurenTextPrimary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    Text(
+                        text = subtitle,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = if (isNoticeWarning) extras.warning else AurenTextSecondary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    if (style == MiniPlayerStyle.ROUNDED) {
+                        Spacer(Modifier.height(4.dp))
+                        MiniPlayerProgressBar(
+                            positionMsFlow = positionMsFlow,
+                            durationMs = durationMs,
+                            accentColor = accentColor,
+                            modifier = Modifier.fillMaxWidth(0.92f),
+                        )
+                    }
+                }
+                if (isResolvingStream) {
+                    CircularProgressIndicator(
+                        modifier = Modifier
+                            .padding(horizontal = 12.dp)
+                            .size(20.dp),
+                        strokeWidth = 2.dp,
+                        color = accentColor,
+                    )
+                } else {
+                    IconButton(
+                        onClick = onTogglePlayPause,
+                        modifier = Modifier.testTag("mini_play_pause"),
+                    ) {
+                        Icon(
+                            imageVector = if (isPlaying) Icons.Filled.Pause else Icons.Filled.PlayArrow,
+                            contentDescription = stringResource(
+                                if (isPlaying) R.string.cd_pause else R.string.cd_play
+                            ),
+                            tint = if (style == MiniPlayerStyle.FLOATING) accentColor else AurenTextPrimary,
+                            modifier = Modifier.size(24.dp),
+                        )
+                    }
+                }
+                IconButton(
+                    onClick = onOpenQueue,
+                    modifier = Modifier.testTag("mini_queue"),
+                ) {
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Filled.QueueMusic,
+                        contentDescription = stringResource(R.string.cd_queue),
+                        tint = AurenTextSecondary,
+                        modifier = Modifier.size(21.dp),
+                    )
+                }
+            }
+
+            // Progress track positioning tailored to each silhouette
+            when (style) {
+                MiniPlayerStyle.FLAT -> {
+                    MiniPlayerProgressBar(
+                        positionMsFlow = positionMsFlow,
+                        durationMs = durationMs,
+                        accentColor = accentColor,
+                        modifier = Modifier.align(Alignment.BottomStart),
+                    )
+                }
+                MiniPlayerStyle.MODERN -> {
+                    MiniPlayerProgressBar(
+                        positionMsFlow = positionMsFlow,
+                        durationMs = durationMs,
+                        accentColor = accentColor,
+                        modifier = Modifier
+                            .align(Alignment.BottomStart)
+                            .padding(horizontal = 14.dp),
+                    )
+                }
+                MiniPlayerStyle.FLOATING -> {
+                    MiniPlayerProgressBar(
+                        positionMsFlow = positionMsFlow,
+                        durationMs = durationMs,
+                        accentColor = accentColor,
+                        modifier = Modifier
+                            .align(Alignment.BottomStart)
+                            .padding(horizontal = 18.dp),
+                    )
+                }
+                MiniPlayerStyle.ROUNDED -> Unit // Centered inline under title/artist so pill stays crisp
+            }
+        }
+    }
+
+    val clickableModifier = modifier
+        .height(heightDp)
+        .aurenPressScale(interaction, 0.985f)
+        .clickable(
+            interactionSource = interaction,
+            indication = null,
+            onClick = onOpenPlayer,
+        )
+
+    when (style) {
+        MiniPlayerStyle.FLAT -> {
+            Box(
+                modifier = clickableModifier
+                    .background(
+                        Brush.horizontalGradient(
+                            colors = listOf(
+                                accentColor.copy(alpha = 0.16f),
+                                Color(0xFF101014).copy(alpha = 0.96f),
+                                Color(0xFF0C0C10).copy(alpha = 0.98f),
+                            ),
+                        ),
+                    )
+                    .border(width = 0.5.dp, color = Color.White.copy(alpha = 0.10f), shape = RoundedCornerShape(0.dp)),
+            ) {
+                innerContent()
+            }
+        }
+        MiniPlayerStyle.MODERN -> {
+            LiquidGlassSurface(
+                modifier = clickableModifier,
+                shape = RoundedCornerShape(20.dp),
+                tintAlpha = 0.14f,
+                baseAlpha = 0.80f,
+                elevated = true,
+                blurRadius = 20.dp,
+                enableBlur = enableBlur,
+            ) {
+                innerContent()
+            }
+        }
+        MiniPlayerStyle.FLOATING -> {
+            Box(
+                modifier = clickableModifier
+                    .shadow(
+                        elevation = 16.dp,
+                        shape = RoundedCornerShape(22.dp),
+                        ambientColor = accentColor.copy(alpha = 0.5f),
+                        spotColor = accentColor.copy(alpha = 0.6f),
+                    )
+                    .clip(RoundedCornerShape(22.dp))
+                    .background(
+                        Brush.linearGradient(
+                            colors = listOf(
+                                accentColor.copy(alpha = 0.24f),
+                                Color(0xFF13131A).copy(alpha = 0.94f),
+                                Color(0xFF0D0D12).copy(alpha = 0.96f),
+                            ),
+                        ),
+                    )
+                    .border(
+                        width = 1.dp,
+                        color = accentColor.copy(alpha = 0.36f),
+                        shape = RoundedCornerShape(22.dp),
+                    ),
+            ) {
+                innerContent()
+            }
+        }
+        MiniPlayerStyle.ROUNDED -> {
+            LiquidGlassSurface(
+                modifier = clickableModifier,
+                shape = CircleShape,
+                tintAlpha = 0.16f,
+                baseAlpha = 0.84f,
+                elevated = true,
+                blurRadius = 22.dp,
+                borderAlpha = 0.20f,
+                enableBlur = enableBlur,
+            ) {
+                innerContent()
             }
         }
     }

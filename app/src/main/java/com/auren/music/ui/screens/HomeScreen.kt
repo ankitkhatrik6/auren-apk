@@ -28,17 +28,19 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.FolderOpen
 import androidx.compose.material.icons.filled.PersonOutline
 import androidx.compose.material.icons.filled.PlayArrow
-import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
+import androidx.compose.material3.pulltorefresh.PullToRefreshDefaults
+import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
@@ -77,11 +79,12 @@ import com.auren.music.ui.viewmodel.HomeFilterChip
 import com.auren.music.ui.viewmodel.HomeUiState
 import java.util.Calendar
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun HomeScreen(
     state: HomeUiState,
     recentTracks: List<Track>,
-    localTracks: List<Track>,
+    favoriteTracks: List<Track>,
     currentTrackKey: String?,
     isPlaying: Boolean = false,
     onSelectChip: (HomeFilterChip) -> Unit,
@@ -93,10 +96,10 @@ fun HomeScreen(
     onOpenAlbum: (AlbumRef) -> Unit,
     onOpenArtist: (ArtistRef) -> Unit,
     onOpenPlaylist: (PlaylistSummary) -> Unit,
-    onScanLocal: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val extras = LocalAurenColors.current
+    val pullState = rememberPullToRefreshState()
     val greeting = remember {
         when (Calendar.getInstance().get(Calendar.HOUR_OF_DAY)) {
             in 5..11 -> "Good morning"
@@ -107,12 +110,16 @@ fun HomeScreen(
     }
 
     val filteredSections = remember(state.sections, state.selectedChip) {
-        val base = state.sections.filterNot { it.id == "local_library" }
+        val base = state.sections.filterNot { it.id == "local_library" || it.id.startsWith("local_") }
         val selected = when (state.selectedChip) {
             HomeFilterChip.ALL -> base
-            HomeFilterChip.DISCOVER -> base.filter {
-                !it.id.startsWith("local_") && it.id != "recently_played"
-            }
+            HomeFilterChip.DISCOVER -> base.filter { it.id != "recently_played" }
+            HomeFilterChip.NEW_RELEASES -> base.filter {
+                it.id.contains("new_release", true) ||
+                    it.title.contains("new release", true) ||
+                    it.title.contains("fresh", true) ||
+                    it.title.contains("latest", true)
+            }.ifEmpty { base.filter { it.items.any { item -> item is HomeCardItem.AlbumItem } }.ifEmpty { base.take(3) } }
             HomeFilterChip.CHARTS -> base.filter {
                 it.title.contains("chart", true) ||
                     it.title.contains("trend", true) ||
@@ -121,15 +128,21 @@ fun HomeScreen(
                     it.id.contains("trending") ||
                     it.id.contains("chart")
             }.ifEmpty { base.take(3) }
-            HomeFilterChip.LOCAL -> base.filter { it.id.startsWith("local_") }
         }
         selected.distinctBy { it.id }
     }
 
-    val quickResumeTracks = remember(recentTracks, state.selectedChip) {
-        when (state.selectedChip) {
-            HomeFilterChip.CHARTS, HomeFilterChip.LOCAL -> emptyList()
-            else -> recentTracks.distinctBy { it.compositeKey }.take(6)
+    // 3x3 Speed Dial blending favorites & recents, gracefully filled from discovery tracks when needed
+    val speedDialTracks = remember(favoriteTracks, recentTracks, state.sections, state.selectedChip) {
+        if (state.selectedChip == HomeFilterChip.CHARTS) {
+            emptyList()
+        } else {
+            val discoveryFallback = state.sections.flatMap { s ->
+                s.items.mapNotNull { (it as? HomeCardItem.TrackItem)?.track }
+            }
+            (favoriteTracks + recentTracks + discoveryFallback)
+                .distinctBy { it.compositeKey }
+                .take(9)
         }
     }
 
@@ -154,14 +167,32 @@ fun HomeScreen(
                 )
         )
 
-        LazyColumn(
-            modifier = Modifier
-                .fillMaxSize()
-                .windowInsetsPadding(WindowInsets.statusBars)
-                .testTag("home_feed_list"),
-            contentPadding = PaddingValues(top = 10.dp, bottom = 190.dp),
-            verticalArrangement = Arrangement.spacedBy(26.dp),
+        PullToRefreshBox(
+            isRefreshing = state.isRefreshing && state.sections.isNotEmpty(),
+            onRefresh = onRefresh,
+            state = pullState,
+            indicator = {
+                PullToRefreshDefaults.Indicator(
+                    state = pullState,
+                    isRefreshing = state.isRefreshing && state.sections.isNotEmpty(),
+                    containerColor = Color(0xFF1A1A20),
+                    color = extras.adaptive.vibrant,
+                    modifier = Modifier
+                        .align(Alignment.TopCenter)
+                        .windowInsetsPadding(WindowInsets.statusBars)
+                        .padding(top = 6.dp),
+                )
+            },
+            modifier = Modifier.fillMaxSize(),
         ) {
+            LazyColumn(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .windowInsetsPadding(WindowInsets.statusBars)
+                    .testTag("home_feed_list"),
+                contentPadding = PaddingValues(top = 10.dp, bottom = 190.dp),
+                verticalArrangement = Arrangement.spacedBy(26.dp),
+            ) {
             // Editorial masthead & wordmark
             item(key = "header") {
                 Column(modifier = Modifier.padding(horizontal = 20.dp)) {
@@ -258,19 +289,20 @@ fun HomeScreen(
                 }
             }
 
-            // Compact 2x3 quick-resume grid when recent/local tracks exist
-            if (quickResumeTracks.isNotEmpty()) {
-                item(key = "quick_resume_grid") {
-                    QuickResumeGrid(
-                        tracks = quickResumeTracks,
+            // 3x3 Speed Dial square grid (favorites + recents + discovery picks)
+            if (speedDialTracks.isNotEmpty()) {
+                item(key = "speed_dial_grid") {
+                    SpeedDialGrid(
+                        tracks = speedDialTracks,
                         currentTrackKey = currentTrackKey,
-                        onPlay = { tr -> onPlayTrack(tr, quickResumeTracks) },
+                        onPlay = { tr -> onPlayTrack(tr, speedDialTracks) },
+                        onLongPress = onTrackMore,
                     )
                 }
             }
 
             // Error / offline banner
-            if (state.errorMessage != null && state.selectedChip != HomeFilterChip.LOCAL) {
+            if (state.errorMessage != null) {
                 item(key = "error_banner") {
                     ErrorRetryBanner(
                         message = state.errorMessage,
@@ -286,19 +318,6 @@ fun HomeScreen(
                         SkeletonCardRow(count = 3)
                         SkeletonTrackList(count = 5)
                     }
-                }
-            }
-
-            // Empty Local Audio state
-            if (state.selectedChip == HomeFilterChip.LOCAL && filteredSections.isEmpty() && localTracks.isEmpty()) {
-                item(key = "empty_local") {
-                    EmptyStatePanel(
-                        icon = Icons.Filled.FolderOpen,
-                        title = "No local tracks yet",
-                        subtitle = "Scan your device storage or pick a folder to enjoy lossless offline playback.",
-                        actionLabel = "Scan local audio",
-                        onAction = onScanLocal,
-                    )
                 }
             }
 
@@ -348,106 +367,120 @@ fun HomeScreen(
                 }
             }
 
-            // Subtle refresh footer
-            if (!state.isLoading && state.sections.isNotEmpty()) {
-                item(key = "refresh_footer") {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(top = 6.dp),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        GlassControlPill(
-                            modifier = Modifier
-                                .height(48.dp)
-                                .clickable(onClick = onRefresh)
-                                .testTag("home_refresh_button"),
-                        ) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 20.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            ) {
-                                Icon(Icons.Filled.Refresh, null, tint = AurenTextSecondary, modifier = Modifier.size(16.dp))
-                                Text("Refresh feed", style = MaterialTheme.typography.labelLarge, color = AurenTextSecondary)
-                            }
-                        }
-                    }
-                }
             }
         }
     }
 }
 
 @Composable
-private fun QuickResumeGrid(
+private fun SpeedDialGrid(
     tracks: List<Track>,
     currentTrackKey: String?,
     onPlay: (Track) -> Unit,
+    onLongPress: (Track) -> Unit,
 ) {
     val extras = LocalAurenColors.current
     Column(
         modifier = Modifier
             .fillMaxWidth()
             .padding(horizontal = 20.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        Text(
-            text = "Jump back in",
-            style = MaterialTheme.typography.labelMedium.copy(letterSpacing = 1.2.sp),
-            color = AurenTextSecondary,
-        )
-        tracks.chunked(2).forEachIndexed { rowIdx, pair ->
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text = "SPEED DIAL",
+                style = MaterialTheme.typography.labelMedium.copy(
+                    letterSpacing = 1.4.sp,
+                    fontWeight = FontWeight.SemiBold,
+                ),
+                color = AurenTextSecondary,
+            )
+            Text(
+                text = "Tap to play",
+                style = MaterialTheme.typography.labelSmall,
+                color = AurenTextSecondary.copy(alpha = 0.7f),
+            )
+        }
+        tracks.chunked(3).forEachIndexed { rowIdx, rowTracks ->
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-                pair.forEachIndexed { colIdx, track ->
-                    val globalIdx = rowIdx * 2 + colIdx
+                rowTracks.forEachIndexed { colIdx, track ->
+                    val globalIdx = rowIdx * 3 + colIdx
                     val isActive = track.compositeKey == currentTrackKey
                     val interaction = remember { MutableInteractionSource() }
-                    Row(
+                    Box(
                         modifier = Modifier
                             .weight(1f)
-                            .height(56.dp)
-                            .aurenPressScale(interaction, 0.97f)
-                            .clip(RoundedCornerShape(14.dp))
-                            .background(
-                                if (isActive) extras.adaptive.vibrant.copy(alpha = 0.16f)
-                                else Color(0xFF141418)
-                            )
+                            .aspectRatio(1f)
+                            .aurenPressScale(interaction, 0.96f)
+                            .clip(RoundedCornerShape(16.dp))
                             .border(
-                                width = 0.75.dp,
-                                color = if (isActive) extras.adaptive.vibrant.copy(alpha = 0.55f)
-                                else Color.White.copy(alpha = 0.08f),
-                                shape = RoundedCornerShape(14.dp),
+                                width = if (isActive) 1.5.dp else 0.7.dp,
+                                color = if (isActive) extras.adaptive.vibrant else Color.White.copy(alpha = 0.08f),
+                                shape = RoundedCornerShape(16.dp),
                             )
                             .clickable(interactionSource = interaction, indication = null) {
                                 onPlay(track)
                             }
-                            .testTag("quick_resume_$globalIdx"),
-                        verticalAlignment = Alignment.CenterVertically,
+                            .testTag("speed_dial_$globalIdx"),
                     ) {
                         AurenArtwork(
-                            url = track.artworkUrl,
+                            url = track.artworkUrl ?: track.localUri,
                             contentDescription = track.title,
-                            cornerRadius = 10.dp,
-                            targetSizePx = 240,
-                            modifier = Modifier.size(56.dp),
+                            cornerRadius = 16.dp,
+                            targetSizePx = 320,
+                            modifier = Modifier.fillMaxSize(),
                         )
-                        Text(
-                            text = track.title,
-                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
-                            color = if (isActive) extras.adaptive.vibrant else AurenTextPrimary,
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis,
+                        // Subtle bottom scrim for crisp readable title
+                        Box(
                             modifier = Modifier
-                                .weight(1f)
-                                .padding(horizontal = 10.dp),
-                        )
+                                .fillMaxWidth()
+                                .align(Alignment.BottomCenter)
+                                .background(
+                                    Brush.verticalGradient(
+                                        listOf(Color.Transparent, Color.Black.copy(alpha = 0.80f))
+                                    )
+                                )
+                                .padding(horizontal = 8.dp, vertical = 7.dp),
+                        ) {
+                            Text(
+                                text = track.title,
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    fontSize = 10.5.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                ),
+                                color = if (isActive) extras.adaptive.vibrant else Color.White,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                        if (isActive) {
+                            Box(
+                                modifier = Modifier
+                                    .align(Alignment.TopEnd)
+                                    .padding(6.dp)
+                                    .size(20.dp)
+                                    .clip(CircleShape)
+                                    .background(extras.adaptive.vibrant),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Filled.PlayArrow,
+                                    contentDescription = "Playing",
+                                    tint = Color(0xFF0A0A0B),
+                                    modifier = Modifier.size(13.dp),
+                                )
+                            }
+                        }
                     }
                 }
-                if (pair.size == 1) {
+                repeat(3 - rowTracks.size) {
                     Spacer(Modifier.weight(1f))
                 }
             }

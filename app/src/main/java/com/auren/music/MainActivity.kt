@@ -104,6 +104,7 @@ private fun AurenRoot(container: com.auren.music.di.AurenAppContainer) {
     val playerState by container.playerController.state.collectAsStateWithLifecycle()
     val homeState by homeVm.uiState.collectAsStateWithLifecycle()
     val recentTracks by homeVm.recentTracks.collectAsStateWithLifecycle()
+    val favoriteTracks by homeVm.favoriteTracks.collectAsStateWithLifecycle()
     val localTracks by homeVm.localTracks.collectAsStateWithLifecycle()
     val searchState by searchVm.uiState.collectAsStateWithLifecycle()
     val recentSearches by searchVm.recentSearches.collectAsStateWithLifecycle()
@@ -333,6 +334,10 @@ private fun AurenRoot(container: com.auren.music.di.AurenAppContainer) {
                                 SettingsScreen(
                                     settings = settings,
                                     storageStats = storageStats,
+                                    currentTrack = playerState.currentTrack,
+                                    isPlaying = playerState.isPlaying,
+                                    durationMs = playerState.durationMs,
+                                    positionMsFlow = container.playerController.positionMs,
                                     innerTubeDiagnostic = settingsVm.innerTubeDiagnostic,
                                     downloadCount = downloads.size,
                                     onRefreshStorageStats = settingsVm::refreshStorageStats,
@@ -342,6 +347,7 @@ private fun AurenRoot(container: com.auren.music.di.AurenAppContainer) {
                                     onSetDynamicColors = settingsVm::setDynamicArtworkColors,
                                     onSetReducedMotion = settingsVm::setReducedMotion,
                                     onSetArtworkStyle = settingsVm::setPlayerArtworkStyle,
+                                    onSetMiniPlayerStyle = settingsVm::setMiniPlayerStyle,
                                     onSetAudioQuality = settingsVm::setAudioQuality,
                                     onSetDownloadQuality = settingsVm::setDownloadQuality,
                                     onSetGapless = settingsVm::setGapless,
@@ -356,10 +362,6 @@ private fun AurenRoot(container: com.auren.music.di.AurenAppContainer) {
                                     onSetWifiOnlyDownloads = settingsVm::setWifiOnlyDownloads,
                                     onSetDefaultLibrarySort = settingsVm::setDefaultLibrarySort,
                                     onScanLocalMedia = triggerLocalScan,
-                                    onReplayOnboarding = {
-                                        overlay = OverlayRoute.None
-                                        forceReplayOnboarding = true
-                                    },
                                     onClearImageCache = settingsVm::clearImageCache,
                                     onClearHomeFeedCache = settingsVm::clearHomeFeedCache,
                                     onClearLyricsCache = settingsVm::clearLyricsCache,
@@ -448,7 +450,7 @@ private fun AurenRoot(container: com.auren.music.di.AurenAppContainer) {
                                         TopDestination.HOME -> HomeScreen(
                                             state = homeState,
                                             recentTracks = recentTracks,
-                                            localTracks = localTracks,
+                                            favoriteTracks = favoriteTracks,
                                             currentTrackKey = playerState.currentTrack?.compositeKey,
                                             isPlaying = playerState.isPlaying,
                                             onSelectChip = homeVm::selectChip,
@@ -463,7 +465,6 @@ private fun AurenRoot(container: com.auren.music.di.AurenAppContainer) {
                                                 if (it.isLocalUserPlaylist) it.id.toLongOrNull()?.let(openLocalPlaylistDetail)
                                                 else openRemotePlaylistDetail(it.providerId, it.id)
                                             },
-                                            onScanLocal = triggerLocalScan,
                                         )
                                         TopDestination.SEARCH -> SearchScreen(
                                             state = searchState,
@@ -528,6 +529,7 @@ private fun AurenRoot(container: com.auren.music.di.AurenAppContainer) {
                                 selectedDestination = selectedDest,
                                 playerState = playerState,
                                 positionMsFlow = container.playerController.positionMs,
+                                miniPlayerStyle = settings.miniPlayerStyle,
                                 onSelectDestination = { dest ->
                                     overlay = OverlayRoute.None
                                     selectedDest = dest

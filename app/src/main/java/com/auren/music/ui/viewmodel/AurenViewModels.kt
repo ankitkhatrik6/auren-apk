@@ -37,13 +37,14 @@ import kotlinx.coroutines.launch
 enum class HomeFilterChip(val label: String) {
     ALL("All"),
     DISCOVER("Discover"),
+    NEW_RELEASES("New"),
     CHARTS("Charts"),
-    LOCAL("Local"),
 }
 
 data class HomeUiState(
     val selectedChip: HomeFilterChip = HomeFilterChip.ALL,
     val isLoading: Boolean = true,
+    val isRefreshing: Boolean = false,
     val sections: List<HomeSection> = emptyList(),
     val errorMessage: String? = null,
 )
@@ -53,6 +54,9 @@ class HomeViewModel(private val container: AurenAppContainer) : ViewModel() {
     val uiState: StateFlow<HomeUiState> = _uiState.asStateFlow()
 
     val recentTracks: StateFlow<List<Track>> = container.libraryRepository.recentlyPlayed
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    val favoriteTracks: StateFlow<List<Track>> = container.libraryRepository.favorites
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     val localTracks: StateFlow<List<Track>> = container.localAudioProvider.observeLocalTracks()
@@ -74,6 +78,7 @@ class HomeViewModel(private val container: AurenAppContainer) : ViewModel() {
             _uiState.update { cur ->
                 cur.copy(
                     isLoading = cur.sections.isEmpty(),
+                    isRefreshing = forceRefresh || cur.sections.isNotEmpty(),
                     errorMessage = null,
                 )
             }
@@ -85,6 +90,7 @@ class HomeViewModel(private val container: AurenAppContainer) : ViewModel() {
                     _uiState.update { cur ->
                         cur.copy(
                             isLoading = snap.isRefreshing && snap.sections.isEmpty(),
+                            isRefreshing = snap.isRefreshing,
                             sections = snap.sections.ifEmpty { cur.sections },
                             errorMessage = snap.errorMessage,
                         )
@@ -695,6 +701,8 @@ class SettingsViewModel(private val container: AurenAppContainer) : ViewModel() 
     fun setReducedMotion(enabled: Boolean) = viewModelScope.launch { container.settingsStore.setReducedMotion(enabled) }
     fun setPlayerArtworkStyle(style: com.auren.music.domain.model.PlayerArtworkStyle) =
         viewModelScope.launch { container.settingsStore.setPlayerArtworkStyle(style) }
+    fun setMiniPlayerStyle(style: com.auren.music.domain.model.MiniPlayerStyle) =
+        viewModelScope.launch { container.settingsStore.setMiniPlayerStyle(style) }
     fun setAudioQuality(q: AudioQualityPreference) = viewModelScope.launch { container.settingsStore.setAudioQuality(q) }
     fun setDownloadQuality(q: com.auren.music.domain.model.DownloadQualityPreference) =
         viewModelScope.launch { container.settingsStore.setDownloadQuality(q) }

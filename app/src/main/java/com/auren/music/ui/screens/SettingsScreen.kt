@@ -66,7 +66,9 @@ import com.auren.music.data.local.prefs.AurenSettings
 import com.auren.music.domain.model.DownloadQualityPreference
 import com.auren.music.domain.model.LibrarySortOrder
 import com.auren.music.domain.model.LyricsSourceId
+import com.auren.music.domain.model.MiniPlayerStyle
 import com.auren.music.domain.model.PlayerArtworkStyle
+import com.auren.music.domain.model.Track
 import com.auren.music.ui.components.PlayerEqualizerSheet
 import com.auren.music.ui.screens.settings.AboutSettingsContent
 import com.auren.music.ui.screens.settings.AppearanceSettingsContent
@@ -81,20 +83,19 @@ import com.auren.music.ui.screens.settings.SettingsConfirmDialog
 import com.auren.music.ui.screens.settings.SettingsConfirmRequest
 import com.auren.music.ui.screens.settings.SettingsGlassCard
 import com.auren.music.ui.screens.settings.SettingsHubTile
-import com.auren.music.ui.screens.settings.SettingsMiniEqCurveCard
-import com.auren.music.ui.screens.settings.SettingsMiniThemePreviewCard
+import com.auren.music.ui.screens.settings.SettingsLicensesDialog
 import com.auren.music.ui.screens.settings.SettingsRowDivider
 import com.auren.music.ui.screens.settings.SettingsSearchBar
 import com.auren.music.ui.screens.settings.SettingsSectionLabel
 import com.auren.music.ui.screens.settings.SettingsSubHeader
 import com.auren.music.ui.screens.settings.StorageSettingsContent
-import com.auren.music.ui.theme.AurenEditorialType
 import com.auren.music.ui.theme.AurenTextMuted
 import com.auren.music.ui.theme.AurenTextPrimary
 import com.auren.music.ui.theme.AurenTextSecondary
 import com.auren.music.ui.theme.LocalAurenColors
 import com.auren.music.ui.theme.LocalReducedMotion
 import com.auren.music.ui.viewmodel.SettingsStorageStats
+import kotlinx.coroutines.flow.StateFlow
 
 private data class SettingsSearchEntry(
     val title: String,
@@ -110,6 +111,10 @@ private data class SettingsSearchEntry(
 fun SettingsScreen(
     settings: AurenSettings,
     storageStats: SettingsStorageStats,
+    currentTrack: Track?,
+    isPlaying: Boolean,
+    durationMs: Long,
+    positionMsFlow: StateFlow<Long>,
     innerTubeDiagnostic: String,
     downloadCount: Int,
     onRefreshStorageStats: () -> Unit,
@@ -119,6 +124,7 @@ fun SettingsScreen(
     onSetDynamicColors: (Boolean) -> Unit,
     onSetReducedMotion: (Boolean) -> Unit,
     onSetArtworkStyle: (PlayerArtworkStyle) -> Unit,
+    onSetMiniPlayerStyle: (MiniPlayerStyle) -> Unit,
     onSetAudioQuality: (AudioQualityPreference) -> Unit,
     onSetDownloadQuality: (DownloadQualityPreference) -> Unit,
     onSetGapless: (Boolean) -> Unit,
@@ -133,7 +139,6 @@ fun SettingsScreen(
     onSetWifiOnlyDownloads: (Boolean) -> Unit,
     onSetDefaultLibrarySort: (LibrarySortOrder) -> Unit,
     onScanLocalMedia: () -> Unit,
-    onReplayOnboarding: () -> Unit,
     onClearImageCache: () -> Unit,
     onClearHomeFeedCache: () -> Unit,
     onClearLyricsCache: () -> Unit,
@@ -149,6 +154,8 @@ fun SettingsScreen(
     var confirmRequest by remember { mutableStateOf<SettingsConfirmRequest?>(null) }
     var showLicenses by remember { mutableStateOf(false) }
     var showEqSheet by remember { mutableStateOf(false) }
+    var expandWhatIsAuren by remember { mutableStateOf(false) }
+    var expandChangelog by remember { mutableStateOf(false) }
 
     val extras = LocalAurenColors.current
     val reducedMotion = LocalReducedMotion.current
@@ -262,6 +269,15 @@ fun SettingsScreen(
                 onOpen = { activeCategory = SettingsCategory.APPEARANCE },
             ),
             SettingsSearchEntry(
+                title = "Mini-player style",
+                subtitle = "Flat, Modern, Floating, Rounded",
+                category = SettingsCategory.APPEARANCE,
+                icon = Icons.Filled.ColorLens,
+                keywords = "miniplayer mini player style flat modern floating rounded bar pill dock",
+                trailingValue = settings.miniPlayerStyle.label,
+                onOpen = { activeCategory = SettingsCategory.APPEARANCE },
+            ),
+            SettingsSearchEntry(
                 title = "Ambient tint strength",
                 subtitle = "Intensity of backdrop color glow",
                 category = SettingsCategory.APPEARANCE,
@@ -341,19 +357,36 @@ fun SettingsScreen(
                 onOpen = { activeCategory = SettingsCategory.STORAGE },
             ),
             SettingsSearchEntry(
-                title = "Replay onboarding",
-                subtitle = "Revisit AUREN's introduction",
+                title = "What is AUREN",
+                subtitle = "Vision, listening principles & core craft",
                 category = SettingsCategory.ABOUT,
                 icon = Icons.Filled.Info,
-                keywords = "onboarding intro tutorial welcome replay",
-                onOpen = onReplayOnboarding,
+                keywords = "about what is auren overview vision mission",
+                onOpen = {
+                    expandWhatIsAuren = true
+                    expandChangelog = false
+                    activeCategory = SettingsCategory.ABOUT
+                },
             ),
             SettingsSearchEntry(
-                title = "Licenses & credits",
+                title = "Changelog",
+                subtitle = "Release notes & recent improvements",
+                category = SettingsCategory.ABOUT,
+                icon = Icons.Filled.Info,
+                keywords = "changelog updates releases notes version history",
+                trailingValue = "v${BuildConfig.VERSION_NAME}",
+                onOpen = {
+                    expandChangelog = true
+                    expandWhatIsAuren = false
+                    activeCategory = SettingsCategory.ABOUT
+                },
+            ),
+            SettingsSearchEntry(
+                title = "Open-source licenses & credits",
                 subtitle = "AUREN ${BuildConfig.VERSION_NAME} open-source libraries",
                 category = SettingsCategory.ABOUT,
                 icon = Icons.Filled.Info,
-                keywords = "about version license credits libraries diagnostics",
+                keywords = "about version license credits libraries apache",
                 trailingValue = "v${BuildConfig.VERSION_NAME}",
                 onOpen = { showLicenses = true },
             ),
@@ -481,35 +514,7 @@ fun SettingsScreen(
                             }
                         }
                     } else {
-                        // Dual live hero preview cards
-                        item {
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(horizontal = 18.dp),
-                                horizontalArrangement = Arrangement.spacedBy(12.dp),
-                            ) {
-                                SettingsMiniThemePreviewCard(
-                                    settings = settings,
-                                    accent = accent,
-                                    expanded = false,
-                                    onClick = { activeCategory = SettingsCategory.APPEARANCE },
-                                    modifier = Modifier.weight(1f),
-                                )
-                                SettingsMiniEqCurveCard(
-                                    equalizerEnabled = settings.equalizerEnabled,
-                                    presetName = settings.equalizerPreset,
-                                    customBands = settings.equalizerCustomBands,
-                                    accent = accent,
-                                    expanded = false,
-                                    onClick = { activeCategory = SettingsCategory.AUDIO },
-                                    modifier = Modifier.weight(1f),
-                                )
-                            }
-                            Spacer(Modifier.height(22.dp))
-                        }
-
-                        // Experience group
+                        // Experience group (live previews are shown strictly inside Appearance & Audio sub-screens)
                         item {
                             Column(modifier = Modifier.padding(horizontal = 18.dp)) {
                                 SettingsSectionLabel("EXPERIENCE")
@@ -536,7 +541,7 @@ fun SettingsScreen(
                                     SettingsHubTile(
                                         icon = Icons.Filled.ColorLens,
                                         title = "Appearance & Motion",
-                                        summary = "${if (settings.amoledBlack) "Pure OLED" else "Obsidian"} • ${settings.playerArtworkStyle.label} • ${(settings.crimsonIntensity * 100).toInt()}% glow",
+                                        summary = "${if (settings.amoledBlack) "Pure OLED" else "Obsidian"} • ${settings.miniPlayerStyle.label} bar • ${settings.playerArtworkStyle.label}",
                                         iconTint = lerp(accent, Color(0xFFC29CFF), 0.45f),
                                         tag = "settings_hub_appearance",
                                         onClick = { activeCategory = SettingsCategory.APPEARANCE },
@@ -596,7 +601,7 @@ fun SettingsScreen(
                                     SettingsHubTile(
                                         icon = Icons.Filled.Info,
                                         title = "About AUREN",
-                                        summary = "Version ${BuildConfig.VERSION_NAME} • Onboarding & credits",
+                                        summary = "Version ${BuildConfig.VERSION_NAME} • Changelog & credits",
                                         iconTint = AurenTextSecondary,
                                         tag = "settings_hub_about",
                                         onClick = { activeCategory = SettingsCategory.ABOUT },
@@ -618,6 +623,7 @@ fun SettingsScreen(
                                 )
                                 SettingsCategory.AUDIO -> AudioSettingsContent(
                                     settings = settings,
+                                    isPlaying = isPlaying,
                                     accent = accent,
                                     onSetEqEnabled = onSetEqEnabled,
                                     onSetEqPreset = onSetEqPreset,
@@ -626,11 +632,16 @@ fun SettingsScreen(
                                 )
                                 SettingsCategory.APPEARANCE -> AppearanceSettingsContent(
                                     settings = settings,
+                                    currentTrack = currentTrack,
+                                    isPlaying = isPlaying,
+                                    durationMs = durationMs,
+                                    positionMsFlow = positionMsFlow,
                                     accent = accent,
                                     onSetAmoled = onSetAmoled,
                                     onSetDynamicColors = onSetDynamicColors,
                                     onSetReducedMotion = onSetReducedMotion,
                                     onSetArtworkStyle = onSetArtworkStyle,
+                                    onSetMiniPlayerStyle = onSetMiniPlayerStyle,
                                     onSetCrimsonIntensity = onSetCrimsonIntensity,
                                 )
                                 SettingsCategory.LYRICS -> LyricsSettingsContent(
@@ -669,7 +680,8 @@ fun SettingsScreen(
                                 SettingsCategory.ABOUT -> AboutSettingsContent(
                                     innerTubeDiagnostic = innerTubeDiagnostic,
                                     accent = accent,
-                                    onReplayOnboarding = onReplayOnboarding,
+                                    initialExpandWhatIsAuren = expandWhatIsAuren,
+                                    initialExpandChangelog = expandChangelog,
                                     onOpenLicenses = { showLicenses = true },
                                 )
                                 SettingsCategory.HUB -> Unit
@@ -703,34 +715,9 @@ fun SettingsScreen(
     }
 
     if (showLicenses) {
-        AlertDialog(
-            onDismissRequest = { showLicenses = false },
-            containerColor = Color(0xFF17171C),
-            titleContentColor = AurenTextPrimary,
-            shape = RoundedCornerShape(26.dp),
-            title = { Text("Licenses & credits", style = AurenEditorialType.serifSection) },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text(
-                        "AUREN uses AndroidX Jetpack Compose, Material 3, Media3 ExoPlayer, Room, DataStore, Navigation Compose, AndroidX Palette, Coil, OkHttp, Moshi, and LRCLIB/Kugou lyrics APIs.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = AurenTextSecondary,
-                    )
-                    Text(
-                        "Typography: Manrope, Inter, and DM Serif Display (SIL Open Font License).",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = AurenTextMuted,
-                    )
-                }
-            },
-            confirmButton = {
-                TextButton(
-                    onClick = { showLicenses = false },
-                    modifier = Modifier.heightIn(min = 48.dp),
-                ) {
-                    Text("Close", color = accent, fontWeight = FontWeight.SemiBold)
-                }
-            },
+        SettingsLicensesDialog(
+            accent = accent,
+            onDismiss = { showLicenses = false },
         )
     }
 }

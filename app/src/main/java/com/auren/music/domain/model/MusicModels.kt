@@ -214,6 +214,19 @@ enum class PlayerArtworkStyle(val label: String) {
     }
 }
 
+enum class MiniPlayerStyle(val label: String, val description: String) {
+    FLAT("Flat", "Sleek edge-to-edge bar anchored above the dock"),
+    MODERN("Modern", "Frosted glass card with crisp balanced spacing"),
+    FLOATING("Floating", "Elevated compact pill with ambient shadow & glow"),
+    ROUNDED("Rounded", "Full capsule silhouette with circular cover art"),
+    ;
+
+    companion object {
+        fun fromKey(key: String?): MiniPlayerStyle =
+            entries.firstOrNull { it.name == key } ?: MODERN
+    }
+}
+
 enum class DownloadQualityPreference(val label: String) {
     STANDARD("Standard"),
     HIGH("High"),
