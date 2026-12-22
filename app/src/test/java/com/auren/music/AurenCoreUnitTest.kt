@@ -297,4 +297,48 @@ class AurenCoreUnitTest {
         assertEquals(com.auren.music.playback.EqualizerBridge.presetBands("Bass Boost"), observedBands)
         com.auren.music.playback.EqualizerBridge.clear()
     }
+
+    @Test
+    fun playbackTransitionGuard_blocksStaleEchoesAndRapidLoops() {
+        val guard = com.auren.music.playback.PlaybackTransitionGuard(
+            suppressWindowMs = 800L,
+            failureCooldownMs = 2_000L,
+            rapidWindowMs = 1_500L,
+            maxRapidAutoTransitions = 2,
+        )
+
+        // IPC suppression ignores stale track echoes and playlist-changed notifications inside window
+        guard.beginExpectedSync("track_b", nowMs = 1_000L)
+        assertEquals(
+            true,
+            guard.shouldIgnoreTransition("track_a", androidx.media3.common.Player.MEDIA_ITEM_TRANSITION_REASON_SEEK, 1_100L),
+        )
+        assertEquals(
+            true,
+            guard.shouldIgnoreTransition("track_b", androidx.media3.common.Player.MEDIA_ITEM_TRANSITION_REASON_PLAYLIST_CHANGED, 1_200L),
+        )
+        // Expected real transition passes and clears window
+        assertEquals(
+            false,
+            guard.shouldIgnoreTransition("track_b", androidx.media3.common.Player.MEDIA_ITEM_TRANSITION_REASON_SEEK, 1_300L),
+        )
+
+        // Failure cooldown blocks immediate auto-retry loops
+        guard.recordFailure("track_bad", nowMs = 2_000L)
+        assertEquals(false, guard.allowAutoResolve(1, "track_bad", nowMs = 2_500L))
+        assertEquals(true, guard.allowAutoResolve(1, "track_bad", nowMs = 4_100L))
+
+        // Rapid auto-transition circuit breaker stops runaway queue spin
+        assertEquals(true, guard.allowAutoResolve(2, "track_c", nowMs = 4_200L))
+        assertEquals(false, guard.allowAutoResolve(3, "track_d", nowMs = 4_300L))
+        guard.resetAutoBreaker()
+        assertEquals(true, guard.allowAutoResolve(3, "track_d", nowMs = 4_400L))
+
+        // In-flight deduplication prevents cancelling/restarting same resolve
+        guard.markResolving(3, "track_d")
+        assertEquals(true, guard.isAlreadyResolving(3, "track_d"))
+        assertEquals(false, guard.allowAutoResolve(3, "track_d", nowMs = 6_000L))
+        guard.clearResolving(3, "track_d")
+        assertEquals(false, guard.isAlreadyResolving(3, "track_d"))
+    }
 }

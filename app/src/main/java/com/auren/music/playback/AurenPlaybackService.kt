@@ -117,6 +117,8 @@ class AurenPlaybackService : MediaSessionService() {
             }
 
             override fun onMediaItemTransition(mediaItem: androidx.media3.common.MediaItem?, reason: Int) {
+                val uri = mediaItem?.localConfiguration?.uri
+                if (uri?.scheme == "auren") return
                 val mediaId = mediaItem?.mediaId
                 if (mediaId != lastAppliedTrackMediaId || reason == Player.MEDIA_ITEM_TRANSITION_REASON_AUTO) {
                     lastAppliedTrackMediaId = mediaId
