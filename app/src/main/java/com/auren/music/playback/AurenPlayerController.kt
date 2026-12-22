@@ -276,6 +276,7 @@ class AurenPlayerController(
                 ctrl.seekTo(index, 0L)
                 ctrl.prepare()
                 ctrl.play()
+                EqualizerBridge.reapply(forceRecreate = true)
                 return
             }
         }
@@ -350,13 +351,11 @@ class AurenPlayerController(
 
         streamResolveJob = scope.launch {
             val settings = settingsStore.settings.first()
-            EqualizerBridge.lastCustomBands = settings.equalizerCustomBands
-            EqualizerBridge.setEnabled(settings.equalizerEnabled)
-            if (settings.equalizerPreset.equals(EqualizerBridge.CUSTOM_PRESET, ignoreCase = true)) {
-                EqualizerBridge.setCustomBands(settings.equalizerCustomBands)
-            } else {
-                EqualizerBridge.setPreset(settings.equalizerPreset)
-            }
+            EqualizerBridge.syncSnapshot(
+                enabled = settings.equalizerEnabled,
+                preset = settings.equalizerPreset,
+                customBands = settings.equalizerCustomBands,
+            )
 
             val preferHigh = settings.audioQuality != AudioQualityPreference.LOW
             val resolved = playbackRepo.resolveStream(track, preferHigh)
@@ -440,6 +439,9 @@ class AurenPlayerController(
                 }
                 ctrl.prepare()
                 if (autoPlay) ctrl.play()
+                if (EqualizerBridge.lastEnabled == true && (override != null || ctrl.currentMediaItemIndex != startIndex)) {
+                    EqualizerBridge.reapply(forceRecreate = true)
+                }
             } else {
                 val mediaItems = queue.map { q ->
                     val tr = q.track
@@ -460,6 +462,9 @@ class AurenPlayerController(
                 ctrl.setMediaItems(mediaItems, startIndex.coerceIn(0, mediaItems.lastIndex), safeStartMs)
                 ctrl.prepare()
                 if (autoPlay) ctrl.play()
+                if (EqualizerBridge.lastEnabled == true) {
+                    EqualizerBridge.reapply(forceRecreate = true)
+                }
             }
         } finally {
             suppressTransitionResolve = false

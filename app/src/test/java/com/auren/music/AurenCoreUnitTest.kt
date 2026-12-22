@@ -248,4 +248,53 @@ class AurenCoreUnitTest {
         assertEquals(179_800L, NotificationMetadataFormatter.clampResumePositionMs(185_000L, 180_000L))
         assertEquals(45_000L, NotificationMetadataFormatter.clampResumePositionMs(45_000L, 0L))
     }
+
+    @Test
+    fun equalizerBridge_resolvesActiveBandsAndInterpolatesHardwareBands() {
+        val custom = listOf(0.5f, -0.25f, 0f, 0.75f, 1.0f)
+        assertEquals(
+            custom,
+            com.auren.music.playback.EqualizerBridge.resolveActiveBands("Custom", custom),
+        )
+        assertEquals(
+            com.auren.music.playback.EqualizerBridge.presetBands("Rock"),
+            com.auren.music.playback.EqualizerBridge.resolveActiveBands("Rock", custom),
+        )
+
+        // Exact 5-band mapping
+        assertEquals(1500, com.auren.music.playback.EqualizerBridge.mapBandLevelMillibels(custom, 4, 5, -1500, 1500))
+        assertEquals(750, com.auren.music.playback.EqualizerBridge.mapBandLevelMillibels(custom, 0, 5, -1500, 1500))
+        assertEquals(0, com.auren.music.playback.EqualizerBridge.mapBandLevelMillibels(custom, 2, 5, -1500, 1500))
+
+        // Midpoint interpolation on a 9-band hardware EQ between band 0 (0.5) and band 1 (-0.25) -> 0.125 * 1500 = 187 mB
+        assertEquals(187, com.auren.music.playback.EqualizerBridge.mapBandLevelMillibels(custom, 1, 9, -1500, 1500))
+        assertEquals(1500, com.auren.music.playback.EqualizerBridge.mapBandLevelMillibels(custom, 8, 9, -1500, 1500))
+    }
+
+    @Test
+    fun equalizerBridge_syncSnapshotUpdatesStateAtomicallyBeforeReapply() {
+        var observedEnabled: Boolean? = null
+        var observedPreset: String? = null
+        var observedBands: List<Float>? = null
+        com.auren.music.playback.EqualizerBridge.clear()
+        com.auren.music.playback.EqualizerBridge.bind(
+            onToggle = { },
+            onPreset = { },
+            onCustomBands = { },
+            onReapply = {
+                observedEnabled = com.auren.music.playback.EqualizerBridge.lastEnabled
+                observedPreset = com.auren.music.playback.EqualizerBridge.lastPreset
+                observedBands = com.auren.music.playback.EqualizerBridge.resolveActiveBands()
+            },
+        )
+        com.auren.music.playback.EqualizerBridge.syncSnapshot(
+            enabled = true,
+            preset = "Bass Boost",
+            customBands = listOf(0f, 0f, 0f, 0f, 0f),
+        )
+        assertEquals(true, observedEnabled)
+        assertEquals("Bass Boost", observedPreset)
+        assertEquals(com.auren.music.playback.EqualizerBridge.presetBands("Bass Boost"), observedBands)
+        com.auren.music.playback.EqualizerBridge.clear()
+    }
 }

@@ -133,14 +133,11 @@ private fun AurenRoot(container: com.auren.music.di.AurenAppContainer) {
 
     // Keep hardware AudioFX equalizer synced with persisted settings from app launch
     LaunchedEffect(settings.equalizerEnabled, settings.equalizerPreset, settings.equalizerCustomBands) {
-        com.auren.music.playback.EqualizerBridge.lastCustomBands = settings.equalizerCustomBands
-        com.auren.music.playback.EqualizerBridge.lastPreset = settings.equalizerPreset
-        com.auren.music.playback.EqualizerBridge.setEnabled(settings.equalizerEnabled)
-        if (settings.equalizerPreset.equals(com.auren.music.playback.EqualizerBridge.CUSTOM_PRESET, ignoreCase = true)) {
-            com.auren.music.playback.EqualizerBridge.setCustomBands(settings.equalizerCustomBands)
-        } else {
-            com.auren.music.playback.EqualizerBridge.setPreset(settings.equalizerPreset)
-        }
+        com.auren.music.playback.EqualizerBridge.syncSnapshot(
+            enabled = settings.equalizerEnabled,
+            preset = settings.equalizerPreset,
+            customBands = settings.equalizerCustomBands,
+        )
     }
 
     // 6-role adaptive color target: live track palette -> last-played tint -> brushed silver fallback
