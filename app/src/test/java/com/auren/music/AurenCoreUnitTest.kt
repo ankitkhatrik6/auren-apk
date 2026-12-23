@@ -341,4 +341,46 @@ class AurenCoreUnitTest {
         guard.clearResolving(3, "track_d")
         assertEquals(false, guard.isAlreadyResolving(3, "track_d"))
     }
+
+    @Test
+    fun liquidGlassMath_computesSpecsOffsetsAndSafeClamps() {
+        val clear = com.auren.music.ui.components.LiquidGlassMath.specFor(
+            com.auren.music.ui.components.LiquidGlassStyle.CLEAR,
+            elevated = true,
+        )
+        val regular = com.auren.music.ui.components.LiquidGlassMath.specFor(
+            com.auren.music.ui.components.LiquidGlassStyle.REGULAR,
+            elevated = true,
+        )
+        // Regular frosted style carries higher veil & stronger blur than Clear optical lens;
+        // Clear keeps sharper center, stronger refraction & brighter chromatic rim.
+        assertTrue(regular.veilAlpha > clear.veilAlpha)
+        assertTrue(regular.blurDp > clear.blurDp)
+        assertTrue(clear.blurDp < 6f)
+        assertTrue(clear.saturation > regular.saturation)
+        assertTrue(clear.refractionPx > regular.refractionPx)
+        assertTrue(clear.chromaticPx > regular.chromaticPx)
+        assertTrue(clear.innerTroughAlpha > 0f)
+
+        val rel = com.auren.music.ui.components.LiquidGlassMath.computeBackdropOffset(
+            surfaceRootPos = androidx.compose.ui.geometry.Offset(20f, 640f),
+            backdropRootPos = androidx.compose.ui.geometry.Offset(0f, 40f),
+        )
+        assertEquals(-20f, rel.x, 0.001f)
+        assertEquals(-600f, rel.y, 0.001f)
+
+        // Smooth metaball liquid merge produces strictly lower SDF value when shapes touch
+        val smin = com.auren.music.ui.components.LiquidGlassMath.smoothMin(2f, 2f, 12f)
+        assertTrue(smin < 2f)
+
+        // Bevel lens profile peaks at outer rim (0px) and drops to 0 at flat interior
+        val edgeLens = com.auren.music.ui.components.LiquidGlassMath.computeBevelLensFactor(0f, 24f)
+        val innerLens = com.auren.music.ui.components.LiquidGlassMath.computeBevelLensFactor(24f, 24f)
+        assertEquals(1f, edgeLens, 0.001f)
+        assertEquals(0f, innerLens, 0.001f)
+
+        assertEquals(72f, com.auren.music.ui.components.LiquidGlassMath.clampBlurRadiusPx(40f, 3f), 0.001f)
+        assertEquals(1f, com.auren.music.ui.components.LiquidGlassMath.clampBlurRadiusPx(0f, 2f), 0.001f)
+        assertEquals(30f, com.auren.music.ui.components.LiquidGlassMath.clampCornerRadiusPx(80f, 120f, 60f), 0.001f)
+    }
 }

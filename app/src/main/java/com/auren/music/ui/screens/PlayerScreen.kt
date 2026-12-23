@@ -124,12 +124,18 @@ import com.auren.music.domain.model.Track
 import com.auren.music.playback.PlayerUiState
 import com.auren.music.ui.components.AurenArtwork
 import com.auren.music.ui.components.GlassControlPill
+import com.auren.music.ui.components.GlassEffectStyle
+import com.auren.music.ui.components.GlassView
+import com.auren.music.ui.components.LiquidGlassStyle
 import com.auren.music.ui.components.LiquidGlassSurface
+import com.auren.music.ui.components.LocalLiquidGlassBackdrop
 import com.auren.music.ui.components.PlayerArtworkStyleSheet
 import com.auren.music.ui.components.PlayerEqualizerSheet
 import com.auren.music.ui.components.WaveProgressSlider
 import com.auren.music.ui.components.aurenPressScale
 import com.auren.music.ui.components.formatDuration
+import com.auren.music.ui.components.liquidGlassBackdropSource
+import com.auren.music.ui.components.rememberLiquidGlassBackdropState
 import com.auren.music.ui.theme.AurenEditorialType
 import com.auren.music.ui.theme.AurenMotion
 import com.auren.music.ui.theme.AurenTextMuted
@@ -217,12 +223,12 @@ fun PlayerScreen(
         )
     )
 
+    val playerBackdrop = rememberLiquidGlassBackdropState()
+
     Box(
         modifier = modifier
             .fillMaxSize()
             .offset { IntOffset(0, dragOffsetY.roundToInt().coerceAtLeast(0)) }
-            .background(Color(0xFF060607))
-            .background(ambientBrush)
             .pointerInput(mode) {
                 if (mode == PlayerViewMode.ARTWORK) {
                     detectVerticalDragGestures(
@@ -239,11 +245,44 @@ fun PlayerScreen(
                     )
                 }
             }
-            .windowInsetsPadding(WindowInsets.statusBars)
-            .windowInsetsPadding(WindowInsets.navigationBars)
             .testTag("full_player_screen"),
     ) {
-        Column(modifier = Modifier.fillMaxSize()) {
+        // Dedicated live ambient artwork + gradient backdrop captured cleanly for floating Player Liquid Glass controls
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .liquidGlassBackdropSource(playerBackdrop)
+                .background(Color(0xFF060607)),
+        ) {
+            AurenArtwork(
+                url = track.artworkUrl,
+                contentDescription = null,
+                cornerRadius = 0.dp,
+                targetSizePx = 220,
+                modifier = Modifier
+                    .fillMaxSize()
+                    .graphicsLayer {
+                        alpha = 0.36f
+                        scaleX = 1.18f
+                        scaleY = 1.18f
+                    },
+            )
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(ambientBrush),
+            )
+        }
+
+        androidx.compose.runtime.CompositionLocalProvider(
+            LocalLiquidGlassBackdrop provides playerBackdrop,
+        ) {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .windowInsetsPadding(WindowInsets.statusBars)
+                .windowInsetsPadding(WindowInsets.navigationBars),
+        ) {
             // Refined translucent top chrome
             Row(
                 modifier = Modifier
@@ -318,10 +357,11 @@ fun PlayerScreen(
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(horizontal = 20.dp, vertical = 4.dp),
-                    shape = RoundedCornerShape(16.dp),
-                    tintAlpha = 0.08f,
-                    baseAlpha = 0.80f,
-                    enableBlur = false,
+                    shape = RoundedCornerShape(18.dp),
+                    style = GlassEffectStyle.REGULAR,
+                    tintAlpha = 0.14f,
+                    baseAlpha = 0.56f,
+                    borderAlpha = 0.28f,
                 ) {
                     Row(
                         modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
@@ -550,72 +590,122 @@ fun PlayerScreen(
 
                 Spacer(Modifier.height(14.dp))
 
-                // Translucent Liquid Glass secondary action strip
-                LiquidGlassSurface(
+                // Floating Apple iOS 26 Liquid Glass secondary action capsule bar
+                GlassView(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(52.dp),
+                        .height(54.dp),
                     shape = CircleShape,
+                    glassEffectStyle = GlassEffectStyle.CLEAR,
+                    isInteractive = true,
                     tintAlpha = 0.08f,
-                    baseAlpha = 0.72f,
-                    blurRadius = 18.dp,
+                    baseAlpha = 0.40f,
+                    elevated = true,
+                    borderAlpha = 0.32f,
                 ) {
                     Row(
-                        modifier = Modifier.fillMaxSize(),
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .padding(horizontal = 8.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.SpaceEvenly,
                     ) {
-                        IconButton(
-                            onClick = {
-                                mode = if (mode == PlayerViewMode.LYRICS) PlayerViewMode.ARTWORK else PlayerViewMode.LYRICS
-                            },
-                            modifier = Modifier.testTag("player_lyrics_toggle"),
+                        val lyricsActive = mode == PlayerViewMode.LYRICS
+                        val queueActive = mode == PlayerViewMode.QUEUE
+                        Box(
+                            modifier = Modifier
+                                .clip(CircleShape)
+                                .background(
+                                    if (lyricsActive) accentColor.copy(alpha = 0.22f) else Color.Transparent,
+                                )
+                                .border(
+                                    width = if (lyricsActive) 0.8.dp else 0.dp,
+                                    color = if (lyricsActive) Color.White.copy(alpha = 0.42f) else Color.Transparent,
+                                    shape = CircleShape,
+                                ),
                         ) {
-                            Icon(
-                                Icons.Rounded.FormatQuote,
-                                contentDescription = stringResource(R.string.cd_lyrics),
-                                tint = if (mode == PlayerViewMode.LYRICS) accentColor else AurenTextSecondary,
-                                modifier = Modifier.size(23.dp),
-                            )
+                            IconButton(
+                                onClick = {
+                                    mode = if (mode == PlayerViewMode.LYRICS) PlayerViewMode.ARTWORK else PlayerViewMode.LYRICS
+                                },
+                                modifier = Modifier.testTag("player_lyrics_toggle"),
+                            ) {
+                                Icon(
+                                    Icons.Rounded.FormatQuote,
+                                    contentDescription = stringResource(R.string.cd_lyrics),
+                                    tint = if (lyricsActive) accentColor else AurenTextSecondary,
+                                    modifier = Modifier.size(23.dp),
+                                )
+                            }
                         }
-                        IconButton(
-                            onClick = {
-                                mode = if (mode == PlayerViewMode.QUEUE) PlayerViewMode.ARTWORK else PlayerViewMode.QUEUE
-                            },
-                            modifier = Modifier.testTag("player_queue_toggle"),
+                        Box(
+                            modifier = Modifier
+                                .clip(CircleShape)
+                                .background(
+                                    if (queueActive) accentColor.copy(alpha = 0.22f) else Color.Transparent,
+                                )
+                                .border(
+                                    width = if (queueActive) 0.8.dp else 0.dp,
+                                    color = if (queueActive) Color.White.copy(alpha = 0.42f) else Color.Transparent,
+                                    shape = CircleShape,
+                                ),
                         ) {
-                            Icon(
-                                Icons.AutoMirrored.Rounded.PlaylistPlay,
-                                contentDescription = stringResource(R.string.cd_queue),
-                                tint = if (mode == PlayerViewMode.QUEUE) accentColor else AurenTextSecondary,
-                                modifier = Modifier.size(25.dp),
-                            )
+                            IconButton(
+                                onClick = {
+                                    mode = if (mode == PlayerViewMode.QUEUE) PlayerViewMode.ARTWORK else PlayerViewMode.QUEUE
+                                },
+                                modifier = Modifier.testTag("player_queue_toggle"),
+                            ) {
+                                Icon(
+                                    Icons.AutoMirrored.Rounded.PlaylistPlay,
+                                    contentDescription = stringResource(R.string.cd_queue),
+                                    tint = if (queueActive) accentColor else AurenTextSecondary,
+                                    modifier = Modifier.size(25.dp),
+                                )
+                            }
                         }
-                        IconButton(
-                            onClick = { showEqSheet = true },
-                            modifier = Modifier.testTag("player_eq_button"),
+                        Box(
+                            modifier = Modifier
+                                .clip(CircleShape)
+                                .background(
+                                    if (equalizerEnabled) accentColor.copy(alpha = 0.18f) else Color.Transparent,
+                                ),
                         ) {
-                            Icon(
-                                Icons.Rounded.Tune,
-                                contentDescription = "Equalizer",
-                                tint = if (equalizerEnabled) accentColor else AurenTextSecondary,
-                                modifier = Modifier.size(21.dp),
-                            )
+                            IconButton(
+                                onClick = { showEqSheet = true },
+                                modifier = Modifier.testTag("player_eq_button"),
+                            ) {
+                                Icon(
+                                    Icons.Rounded.Tune,
+                                    contentDescription = "Equalizer",
+                                    tint = if (equalizerEnabled) accentColor else AurenTextSecondary,
+                                    modifier = Modifier.size(21.dp),
+                                )
+                            }
                         }
-                        IconButton(
-                            onClick = { showStyleSheet = true },
-                            modifier = Modifier.testTag("player_style_button"),
+                        Box(
+                            modifier = Modifier
+                                .clip(CircleShape)
+                                .background(
+                                    if (artworkStyle != PlayerArtworkStyle.FULL) accentColor.copy(alpha = 0.18f) else Color.Transparent,
+                                ),
                         ) {
-                            Icon(
-                                Icons.Rounded.Style,
-                                contentDescription = "Artwork style",
-                                tint = if (artworkStyle != PlayerArtworkStyle.FULL) accentColor else AurenTextSecondary,
-                                modifier = Modifier.size(21.dp),
-                            )
+                            IconButton(
+                                onClick = { showStyleSheet = true },
+                                modifier = Modifier.testTag("player_style_button"),
+                            ) {
+                                Icon(
+                                    Icons.Rounded.Style,
+                                    contentDescription = "Artwork style",
+                                    tint = if (artworkStyle != PlayerArtworkStyle.FULL) accentColor else AurenTextSecondary,
+                                    modifier = Modifier.size(21.dp),
+                                )
+                            }
                         }
                     }
                 }
             }
+        }
         }
     }
 
@@ -964,15 +1054,19 @@ private fun StyledArtworkFrame(
             }
         }
         PlayerArtworkStyle.GLASS -> {
-            // Frosted Liquid Glass floating bezel with thin specular edge highlight
+            // Optical Apple Liquid Glass floating bezel with real rim refraction & specular highlight
             LiquidGlassSurface(
                 modifier = Modifier
                     .fillMaxSize(0.96f)
                     .shadow(26.dp, RoundedCornerShape(30.dp), ambientColor = accentColor.copy(alpha = 0.35f)),
                 shape = RoundedCornerShape(30.dp),
-                tintAlpha = 0.14f,
-                baseAlpha = 0.48f,
-                enableBlur = false,
+                style = LiquidGlassStyle.CLEAR,
+                tintColor = accentColor,
+                tintAlpha = 0.16f,
+                baseAlpha = 0.50f,
+                elevated = true,
+                blurRadius = 20.dp,
+                borderAlpha = 0.38f,
             ) {
                 Box(
                     modifier = Modifier

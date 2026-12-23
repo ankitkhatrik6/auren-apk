@@ -234,9 +234,12 @@ fun LibraryScreen(
                 modifier = Modifier
                     .weight(1f)
                     .height(52.dp),
-                shape = RoundedCornerShape(14.dp),
-                tintAlpha = 0.05f,
-                baseAlpha = 0.78f,
+                shape = RoundedCornerShape(26.dp),
+                style = com.auren.music.ui.components.GlassEffectStyle.REGULAR,
+                isInteractive = true,
+                tintAlpha = 0.06f,
+                baseAlpha = 0.44f,
+                borderAlpha = 0.26f,
                 enableBlur = false,
             ) {
                 TextField(

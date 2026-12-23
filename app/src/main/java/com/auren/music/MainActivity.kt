@@ -42,10 +42,13 @@ import com.auren.music.domain.model.ProviderId
 import com.auren.music.domain.model.Track
 import com.auren.music.ui.components.CreatePlaylistDialog
 import com.auren.music.ui.components.FloatingBottomChrome
+import com.auren.music.ui.components.LocalLiquidGlassBackdrop
 import com.auren.music.ui.components.PlaylistPickerDialog
 import com.auren.music.ui.components.QuickAddSheet
 import com.auren.music.ui.components.TopDestination
 import com.auren.music.ui.components.TrackOptionsSheet
+import com.auren.music.ui.components.liquidGlassBackdropSource
+import com.auren.music.ui.components.rememberLiquidGlassBackdropState
 import com.auren.music.ui.screens.AurenSplashOverlay
 import com.auren.music.ui.screens.DetailScreen
 import com.auren.music.ui.screens.HistoryScreen
@@ -325,8 +328,17 @@ private fun AurenRoot(container: com.auren.music.di.AurenAppContainer) {
                     containerColor = MaterialTheme.colorScheme.background,
                     snackbarHost = { SnackbarHost(snackbarHostState) },
                 ) { _ ->
+                    val mainBackdrop = rememberLiquidGlassBackdropState()
                     Box(modifier = Modifier.fillMaxSize()) {
-                        when (val currentOverlay = overlay) {
+                        androidx.compose.runtime.CompositionLocalProvider(
+                            LocalLiquidGlassBackdrop provides null,
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .liquidGlassBackdropSource(mainBackdrop),
+                            ) {
+                                when (val currentOverlay = overlay) {
                             OverlayRoute.Settings -> {
                                 SettingsScreen(
                                     settings = settings,
@@ -517,32 +529,38 @@ private fun AurenRoot(container: com.auren.music.di.AurenAppContainer) {
                                         )
                                     }
                                 }
+                                }
                             }
-                        }
+                            } // end liquidGlassBackdropSource
+                        } // end CompositionLocalProvider(null)
 
                         // Persistent Liquid Glass Floating Mini-Player + 4-Tab Dock
                         if (overlay != OverlayRoute.Settings && !showFullPlayer) {
-                            FloatingBottomChrome(
-                                selectedDestination = selectedDest,
-                                playerState = playerState,
-                                positionMsFlow = container.playerController.positionMs,
-                                miniPlayerStyle = settings.miniPlayerStyle,
-                                onSelectDestination = { dest ->
-                                    overlay = OverlayRoute.None
-                                    selectedDest = dest
-                                },
-                                onOpenPlayer = {
-                                    openPlayerInQueue = false
-                                    showFullPlayer = true
-                                },
-                                onOpenQueue = {
-                                    openPlayerInQueue = true
-                                    showFullPlayer = true
-                                },
-                                onTogglePlayPause = container.playerController::togglePlayPause,
-                                onNext = container.playerController::next,
-                                modifier = Modifier.align(Alignment.BottomCenter),
-                            )
+                            androidx.compose.runtime.CompositionLocalProvider(
+                                LocalLiquidGlassBackdrop provides mainBackdrop,
+                            ) {
+                                FloatingBottomChrome(
+                                    selectedDestination = selectedDest,
+                                    playerState = playerState,
+                                    positionMsFlow = container.playerController.positionMs,
+                                    miniPlayerStyle = settings.miniPlayerStyle,
+                                    onSelectDestination = { dest ->
+                                        overlay = OverlayRoute.None
+                                        selectedDest = dest
+                                    },
+                                    onOpenPlayer = {
+                                        openPlayerInQueue = false
+                                        showFullPlayer = true
+                                    },
+                                    onOpenQueue = {
+                                        openPlayerInQueue = true
+                                        showFullPlayer = true
+                                    },
+                                    onTogglePlayPause = container.playerController::togglePlayPause,
+                                    onNext = container.playerController::next,
+                                    modifier = Modifier.align(Alignment.BottomCenter),
+                                )
+                            }
                         }
 
                         // Smooth shared-scale Full-Screen Cinematic Player transition

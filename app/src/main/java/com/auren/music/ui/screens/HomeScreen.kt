@@ -66,6 +66,7 @@ import com.auren.music.domain.model.Track
 import com.auren.music.ui.components.AurenArtwork
 import com.auren.music.ui.components.EmptyStatePanel
 import com.auren.music.ui.components.ErrorRetryBanner
+import com.auren.music.ui.components.GlassContainer
 import com.auren.music.ui.components.GlassControlPill
 import com.auren.music.ui.components.SkeletonCardRow
 import com.auren.music.ui.components.SkeletonTrackList
@@ -151,18 +152,34 @@ fun HomeScreen(
             .fillMaxSize()
             .background(MaterialTheme.colorScheme.background),
     ) {
-        // Restrained top ambient bloom tied to the active album artwork
+        // Luminous ambient aurora blooms tied to active album artwork so glass catches vivid light
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(340.dp)
+                .height(380.dp)
                 .background(
                     Brush.verticalGradient(
                         colors = listOf(
-                            extras.adaptive.backgroundCompatible.copy(alpha = 0.65f),
-                            extras.adaptive.dominant.copy(alpha = 0.08f),
+                            extras.adaptive.backgroundCompatible.copy(alpha = 0.82f),
+                            extras.adaptive.dominant.copy(alpha = 0.14f),
                             Color.Transparent,
                         )
+                    )
+                )
+        )
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(320.dp)
+                .background(
+                    Brush.radialGradient(
+                        colors = listOf(
+                            extras.adaptive.vibrant.copy(alpha = 0.24f),
+                            extras.adaptive.complementary.copy(alpha = 0.10f),
+                            Color.Transparent,
+                        ),
+                        center = androidx.compose.ui.geometry.Offset(920f, 120f),
+                        radius = 760f,
                     )
                 )
         )
@@ -205,32 +222,34 @@ fun HomeScreen(
                             accentColor = extras.adaptive.vibrant,
                             isPlaying = isPlaying,
                         )
-                        Row(verticalAlignment = Alignment.CenterVertically) {
+                        // Fused Expo GlassContainer uniting quick-add & settings actions
+                        GlassContainer(
+                            spacing = 2.dp,
+                            elevated = true,
+                            contentPaddingHorizontal = 2.dp,
+                            contentPaddingVertical = 0.dp,
+                        ) {
                             IconButton(
                                 onClick = onQuickAddClick,
                                 modifier = Modifier.testTag("home_quick_add_button"),
                             ) {
-                                GlassControlPill(modifier = Modifier.size(36.dp)) {
-                                    Icon(
-                                        Icons.Filled.Add,
-                                        contentDescription = stringResource(R.string.cd_quick_add),
-                                        tint = AurenTextPrimary,
-                                        modifier = Modifier.size(19.dp),
-                                    )
-                                }
+                                Icon(
+                                    Icons.Filled.Add,
+                                    contentDescription = stringResource(R.string.cd_quick_add),
+                                    tint = AurenTextPrimary,
+                                    modifier = Modifier.size(20.dp),
+                                )
                             }
                             IconButton(
                                 onClick = onSettingsClick,
                                 modifier = Modifier.testTag("home_settings_button"),
                             ) {
-                                GlassControlPill(modifier = Modifier.size(36.dp)) {
-                                    Icon(
-                                        Icons.Filled.Settings,
-                                        contentDescription = stringResource(R.string.cd_settings),
-                                        tint = AurenTextPrimary,
-                                        modifier = Modifier.size(18.dp),
-                                    )
-                                }
+                                Icon(
+                                    Icons.Filled.Settings,
+                                    contentDescription = stringResource(R.string.cd_settings),
+                                    tint = AurenTextPrimary,
+                                    modifier = Modifier.size(19.dp),
+                                )
                             }
                         }
                     }

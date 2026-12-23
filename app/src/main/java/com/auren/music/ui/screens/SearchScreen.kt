@@ -116,10 +116,13 @@ fun SearchScreen(
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(54.dp),
-                shape = RoundedCornerShape(18.dp),
+                shape = RoundedCornerShape(27.dp),
+                style = com.auren.music.ui.components.GlassEffectStyle.REGULAR,
+                isInteractive = true,
                 tintAlpha = 0.08f,
-                baseAlpha = 0.84f,
-                blurRadius = 16.dp,
+                baseAlpha = 0.44f,
+                elevated = true,
+                borderAlpha = 0.28f,
             ) {
                 TextField(
                     value = state.query,

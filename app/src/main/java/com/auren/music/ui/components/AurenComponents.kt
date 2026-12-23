@@ -3,6 +3,7 @@ package com.auren.music.ui.components
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
@@ -16,6 +17,7 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -25,6 +27,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -453,81 +456,120 @@ fun FloatingBottomChrome(
             )
         }
 
-        // Exact 4-Tab Floating Liquid Glass Navigation Dock
-        LiquidGlassSurface(
+        // Exact 4-Tab Floating Apple iOS 26 Liquid Glass Navigation Dock with sliding lens pill
+        GlassView(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(horizontal = 14.dp)
                 .height(64.dp),
             shape = RoundedCornerShape(32.dp),
-            tintAlpha = 0.09f,
-            baseAlpha = 0.80f,
-            blurRadius = 22.dp,
-            borderAlpha = 0.14f,
+            glassEffectStyle = GlassEffectStyle.CLEAR,
+            isInteractive = true,
+            tintAlpha = 0.08f,
+            baseAlpha = 0.42f,
+            elevated = true,
+            borderAlpha = 0.28f,
         ) {
-            Row(
+            val destinations = TopDestination.entries
+            val selectedIndex = destinations.indexOf(selectedDestination).coerceAtLeast(0)
+            BoxWithConstraints(
                 modifier = Modifier
                     .fillMaxSize()
-                    .padding(horizontal = 6.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceEvenly,
+                    .padding(horizontal = 6.dp, vertical = 6.dp),
             ) {
-                TopDestination.entries.forEach { dest ->
-                    val selected = dest == selectedDestination
-                    val pillColor by animateColorAsState(
-                        targetValue = if (selected) extras.adaptive.vibrant.copy(alpha = 0.18f) else Color.Transparent,
-                        animationSpec = tween(AurenMotion.NavTransitionMs),
-                        label = "nav_pill",
-                    )
-                    val iconColor by animateColorAsState(
-                        targetValue = if (selected) extras.adaptive.vibrant else AurenTextSecondary,
-                        animationSpec = tween(AurenMotion.NavTransitionMs),
-                        label = "nav_icon",
-                    )
-                    val labelColor by animateColorAsState(
-                        targetValue = if (selected) AurenTextPrimary else AurenTextMuted,
-                        animationSpec = tween(AurenMotion.NavTransitionMs),
-                        label = "nav_label",
-                    )
-                    val scale by animateFloatAsState(
-                        targetValue = if (selected) 1.0f else 0.96f,
-                        animationSpec = spring(stiffness = 420f, dampingRatio = 0.72f),
-                        label = "nav_scale",
-                    )
-
-                    Box(
-                        modifier = Modifier
-                            .weight(1f)
-                            .height(50.dp)
-                            .graphicsLayer {
-                                scaleX = scale
-                                scaleY = scale
-                            }
-                            .clip(CircleShape)
-                            .background(pillColor)
-                            .clickable { onSelectDestination(dest) }
-                            .testTag("nav_${dest.route}"),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Column(
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                            verticalArrangement = Arrangement.Center,
-                        ) {
-                            Icon(
-                                imageVector = if (selected) dest.selectedIcon else dest.unselectedIcon,
-                                contentDescription = stringResource(dest.labelRes),
-                                tint = iconColor,
-                                modifier = Modifier.size(21.dp),
-                            )
-                            Spacer(Modifier.height(2.dp))
-                            Text(
-                                text = stringResource(dest.labelRes),
-                                style = MaterialTheme.typography.labelSmall.copy(
-                                    fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                val tabWidth = maxWidth / destinations.size
+                val lensOffsetX by animateDpAsState(
+                    targetValue = tabWidth * selectedIndex,
+                    animationSpec = spring(dampingRatio = 0.68f, stiffness = 340f),
+                    label = "liquid_tab_lens_x",
+                )
+                // Glossy sliding liquid glass active lens capsule (signature iOS 26 tab bar)
+                Box(
+                    modifier = Modifier
+                        .offset(x = lensOffsetX)
+                        .width(tabWidth)
+                        .height(52.dp)
+                        .clip(CircleShape)
+                        .background(
+                            Brush.verticalGradient(
+                                colors = listOf(
+                                    Color.White.copy(alpha = 0.24f),
+                                    extras.adaptive.vibrant.copy(alpha = 0.16f),
+                                    Color.White.copy(alpha = 0.06f),
                                 ),
-                                color = labelColor,
-                                maxLines = 1,
-                            )
+                            ),
+                        )
+                        .border(
+                            width = 0.9.dp,
+                            brush = Brush.verticalGradient(
+                                colors = listOf(
+                                    Color.White.copy(alpha = 0.72f),
+                                    Color.White.copy(alpha = 0.16f),
+                                    extras.adaptive.vibrant.copy(alpha = 0.42f),
+                                ),
+                            ),
+                            shape = CircleShape,
+                        ),
+                )
+
+                Row(
+                    modifier = Modifier.fillMaxSize(),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    destinations.forEach { dest ->
+                        val selected = dest == selectedDestination
+                        val iconColor by animateColorAsState(
+                            targetValue = if (selected) AurenTextPrimary else AurenTextSecondary,
+                            animationSpec = tween(AurenMotion.NavTransitionMs),
+                            label = "nav_icon",
+                        )
+                        val labelColor by animateColorAsState(
+                            targetValue = if (selected) AurenTextPrimary else AurenTextMuted,
+                            animationSpec = tween(AurenMotion.NavTransitionMs),
+                            label = "nav_label",
+                        )
+                        val scale by animateFloatAsState(
+                            targetValue = if (selected) 1.03f else 0.95f,
+                            animationSpec = spring(stiffness = 420f, dampingRatio = 0.66f),
+                            label = "nav_scale",
+                        )
+
+                        Box(
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(52.dp)
+                                .graphicsLayer {
+                                    scaleX = scale
+                                    scaleY = scale
+                                }
+                                .clip(CircleShape)
+                                .clickable(
+                                    interactionSource = remember { MutableInteractionSource() },
+                                    indication = null,
+                                ) { onSelectDestination(dest) }
+                                .testTag("nav_${dest.route}"),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Column(
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.Center,
+                            ) {
+                                Icon(
+                                    imageVector = if (selected) dest.selectedIcon else dest.unselectedIcon,
+                                    contentDescription = stringResource(dest.labelRes),
+                                    tint = if (selected) extras.adaptive.vibrant else iconColor,
+                                    modifier = Modifier.size(21.dp),
+                                )
+                                Spacer(Modifier.height(2.dp))
+                                Text(
+                                    text = stringResource(dest.labelRes),
+                                    style = MaterialTheme.typography.labelSmall.copy(
+                                        fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                                    ),
+                                    color = labelColor,
+                                    maxLines = 1,
+                                )
+                            }
                         }
                     }
                 }
@@ -738,55 +780,52 @@ fun AurenMiniPlayerBar(
             }
         }
         MiniPlayerStyle.MODERN -> {
-            LiquidGlassSurface(
+            GlassView(
                 modifier = clickableModifier,
-                shape = RoundedCornerShape(20.dp),
+                shape = RoundedCornerShape(22.dp),
+                glassEffectStyle = GlassEffectStyle.REGULAR,
+                isInteractive = true,
                 tintAlpha = 0.14f,
-                baseAlpha = 0.80f,
+                baseAlpha = 0.56f,
                 elevated = true,
-                blurRadius = 20.dp,
+                borderAlpha = 0.28f,
                 enableBlur = enableBlur,
             ) {
                 innerContent()
             }
         }
         MiniPlayerStyle.FLOATING -> {
-            Box(
+            GlassView(
                 modifier = clickableModifier
                     .shadow(
-                        elevation = 16.dp,
-                        shape = RoundedCornerShape(22.dp),
-                        ambientColor = accentColor.copy(alpha = 0.5f),
-                        spotColor = accentColor.copy(alpha = 0.6f),
-                    )
-                    .clip(RoundedCornerShape(22.dp))
-                    .background(
-                        Brush.linearGradient(
-                            colors = listOf(
-                                accentColor.copy(alpha = 0.24f),
-                                Color(0xFF13131A).copy(alpha = 0.94f),
-                                Color(0xFF0D0D12).copy(alpha = 0.96f),
-                            ),
-                        ),
-                    )
-                    .border(
-                        width = 1.dp,
-                        color = accentColor.copy(alpha = 0.36f),
-                        shape = RoundedCornerShape(22.dp),
+                        elevation = 20.dp,
+                        shape = RoundedCornerShape(24.dp),
+                        ambientColor = accentColor.copy(alpha = 0.45f),
+                        spotColor = accentColor.copy(alpha = 0.55f),
                     ),
+                shape = RoundedCornerShape(24.dp),
+                glassEffectStyle = GlassEffectStyle.CLEAR,
+                isInteractive = true,
+                tintColor = accentColor,
+                tintAlpha = 0.22f,
+                baseAlpha = 0.48f,
+                elevated = true,
+                borderAlpha = 0.40f,
+                enableBlur = enableBlur,
             ) {
                 innerContent()
             }
         }
         MiniPlayerStyle.ROUNDED -> {
-            LiquidGlassSurface(
+            GlassView(
                 modifier = clickableModifier,
                 shape = CircleShape,
-                tintAlpha = 0.16f,
-                baseAlpha = 0.84f,
+                glassEffectStyle = GlassEffectStyle.CLEAR,
+                isInteractive = true,
+                tintAlpha = 0.12f,
+                baseAlpha = 0.46f,
                 elevated = true,
-                blurRadius = 22.dp,
-                borderAlpha = 0.20f,
+                borderAlpha = 0.34f,
                 enableBlur = enableBlur,
             ) {
                 innerContent()
