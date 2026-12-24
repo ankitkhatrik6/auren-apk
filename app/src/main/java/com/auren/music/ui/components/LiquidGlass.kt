@@ -10,7 +10,6 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
@@ -58,6 +57,7 @@ import androidx.compose.ui.unit.dp
 import com.auren.music.ui.theme.AurenMotion
 import com.auren.music.ui.theme.LocalAurenColors
 import com.auren.music.ui.theme.LocalReducedMotion
+import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.sqrt
@@ -67,10 +67,10 @@ import kotlin.math.sqrt
  * and Expo's `expo-glass-effect` (`glassEffectStyle: 'regular' | 'clear'`).
  */
 enum class GlassEffectStyle {
-    /** Crystal-clear optical lens with light center blur and dramatic convex edge refraction. */
+    /** Crystal-clear optical lens: near-zero center blur, strong curved meniscus warp & prism edge. */
     CLEAR,
 
-    /** Silky frosted balanced-contrast glass ideal for text-heavy bars and search inputs. */
+    /** Silky transparent frosted glass for text-heavy inputs, notices, and modern mini-player. */
     REGULAR,
 }
 
@@ -92,36 +92,36 @@ data class LiquidGlassSpec(
     val domeSheenAlpha: Float,
 )
 
-/** Pure, unit-testable optical & SDF math powering Apple Liquid Glass parity. */
+/** Pure, unit-testable optical & SDF math powering crystal-clear Apple Liquid Glass parity. */
 object LiquidGlassMath {
     fun specFor(style: GlassEffectStyle, elevated: Boolean): LiquidGlassSpec = when (style) {
         GlassEffectStyle.CLEAR -> LiquidGlassSpec(
-            // Keep center remarkably crisp so refracted shapes & artwork remain legible
-            blurDp = if (elevated) 4.5f else 3.2f,
-            saturation = 1.68f,
-            veilAlpha = if (elevated) 0.11f else 0.08f,
-            rimWidthDp = if (elevated) 24f else 18f,
-            refractionPx = if (elevated) 28f else 20f,
-            chromaticPx = if (elevated) 3.0f else 2.1f,
-            rimGlow = if (elevated) 1.08f else 0.92f,
-            topSpecularAlpha = if (elevated) 0.88f else 0.72f,
-            sideSpecularAlpha = if (elevated) 0.30f else 0.22f,
-            innerTroughAlpha = if (elevated) 0.30f else 0.22f,
-            domeSheenAlpha = if (elevated) 0.22f else 0.16f,
+            // Ultra-light optical soften so underlying art/text stays sharp and unmistakably bent
+            blurDp = if (elevated) 1.8f else 1.2f,
+            saturation = 1.78f,
+            veilAlpha = if (elevated) 0.055f else 0.035f,
+            rimWidthDp = if (elevated) 28f else 22f,
+            refractionPx = if (elevated) 46f else 36f,
+            chromaticPx = if (elevated) 4.4f else 3.4f,
+            rimGlow = if (elevated) 1.05f else 0.90f,
+            topSpecularAlpha = if (elevated) 0.44f else 0.34f,
+            sideSpecularAlpha = if (elevated) 0.08f else 0.05f,
+            innerTroughAlpha = if (elevated) 0.24f else 0.18f,
+            domeSheenAlpha = if (elevated) 0.12f else 0.08f,
         )
         GlassEffectStyle.REGULAR -> LiquidGlassSpec(
-            // Silky frosted Apple glass with rich vibrancy & luminous edge bevel
-            blurDp = if (elevated) 14f else 11f,
-            saturation = 1.52f,
-            veilAlpha = if (elevated) 0.26f else 0.20f,
-            rimWidthDp = if (elevated) 26f else 20f,
-            refractionPx = if (elevated) 22f else 16f,
-            chromaticPx = if (elevated) 2.2f else 1.5f,
-            rimGlow = if (elevated) 0.98f else 0.84f,
-            topSpecularAlpha = if (elevated) 0.76f else 0.62f,
-            sideSpecularAlpha = if (elevated) 0.24f else 0.18f,
-            innerTroughAlpha = if (elevated) 0.24f else 0.18f,
-            domeSheenAlpha = if (elevated) 0.18f else 0.13f,
+            // Refined transparent frost (never milky opaque gray) with strong curved edge lensing
+            blurDp = if (elevated) 10.5f else 8.5f,
+            saturation = 1.60f,
+            veilAlpha = if (elevated) 0.16f else 0.12f,
+            rimWidthDp = if (elevated) 28f else 22f,
+            refractionPx = if (elevated) 34f else 26f,
+            chromaticPx = if (elevated) 3.0f else 2.2f,
+            rimGlow = if (elevated) 0.94f else 0.80f,
+            topSpecularAlpha = if (elevated) 0.36f else 0.28f,
+            sideSpecularAlpha = if (elevated) 0.07f else 0.04f,
+            innerTroughAlpha = if (elevated) 0.19f else 0.14f,
+            domeSheenAlpha = if (elevated) 0.10f else 0.07f,
         )
     }
 
@@ -134,7 +134,7 @@ object LiquidGlassMath {
 
     /** Safe clamped optical blur radius in pixels for Android RenderEffect. */
     fun clampBlurRadiusPx(blurDp: Float, density: Float): Float =
-        (blurDp * density).coerceIn(1f, 72f)
+        (blurDp * density).coerceIn(0.6f, 72f)
 
     /** Clamps rounded-rectangle corner radius safely to half the smallest surface dimension. */
     fun clampCornerRadiusPx(rawRadiusPx: Float, widthPx: Float, heightPx: Float): Float {
@@ -148,7 +148,7 @@ object LiquidGlassMath {
      */
     fun smoothMin(a: Float, b: Float, k: Float): Float {
         val safeK = k.coerceAtLeast(0.0001f)
-        val h = max(safeK - kotlin.math.abs(a - b), 0f) / safeK
+        val h = max(safeK - abs(a - b), 0f) / safeK
         return min(a, b) - h * h * safeK * 0.25f
     }
 
@@ -162,7 +162,7 @@ object LiquidGlassMath {
         val u = 1f - edgeT
         val u2 = u * u
         val u4 = u2 * u2
-        return sqrt(max(0f, 1f - (1f - u4))).coerceIn(0f, 1f)
+        return sqrt(max(0f, u4)).coerceIn(0f, 1f)
     }
 }
 
@@ -217,12 +217,12 @@ fun Modifier.liquidGlassBackdropSource(state: LiquidGlassBackdropState): Modifie
     }
 
 /**
- * Native Android AGSL implementation of Apple's iOS 26 Liquid Glass (`UIGlassEffect` / `expo-glass-effect`):
- * - Exact convex spherical rounded-rect meniscus SDF with inward Snell-like refraction & magnification
- * - Sharp prismatic RGB chromatic dispersion strictly along curved bevels and corners
- * - Rich dark-mode vibrancy saturation lifting jewel tones behind the glass
- * - 3D glass volume: razor outer Fresnel lip, dark inner meniscus trough, broad dome sheen & bottom caustic
- * - Dynamic interactive touch-point caustic glow + rim illumination
+ * Borderless crystal-clear Apple iOS 26 Liquid Glass AGSL shader (`UIGlassEffect` / `expo-glass-effect`):
+ * - Strong convex spherical meniscus SDF refraction visibly bending & magnifying pixels at the lip
+ * - Crisp spectral RGB prismatic dispersion strictly concentrated along curved bevels & corners
+ * - Delicate grazing directional light glints fading smoothly to zero on sides (ZERO white wireframe border!)
+ * - Subtle dark inner meniscus trough for physical thick-slab depth without opaque dark backing
+ * - Luminous jewel-tone saturation lift + interactive touch-point caustic bloom
  *
  * Strictly safe math: zero negative `pow()`, zero division by zero, clamped UV sampling.
  */
@@ -248,7 +248,7 @@ float sdRoundRect(float2 p, float2 halfSize, float r) {
 }
 
 float2 sdNormal(float2 p, float2 halfSize, float r) {
-    float e = 1.6;
+    float e = 1.5;
     float dx = sdRoundRect(p + float2(e, 0.0), halfSize, r) - sdRoundRect(p - float2(e, 0.0), halfSize, r);
     float dy = sdRoundRect(p + float2(0.0, e), halfSize, r) - sdRoundRect(p - float2(0.0, e), halfSize, r);
     float2 g = float2(dx, dy);
@@ -267,77 +267,77 @@ half4 main(float2 fragCoord) {
     float rimW = max(uRimWidth, 2.0);
     float edgeT = clamp(distIn / rimW, 0.0, 1.0);
 
-    // Convex curved bevel profile (steep bending right inside the glass lip, flat optical center)
+    // Steep convex spherical meniscus profile: crystal-flat center, dramatic optical bend along edge
     float u = 1.0 - edgeT;
     float u2 = u * u;
-    float lensCurve = u2 * (0.45 + 0.55 * u2);
+    float u4 = u2 * u2;
+    float lensCurve = u2 * (0.35 + 0.65 * u2);
+    // Subtle corner-only magnification boost gives unmistakable liquid-droplet wrap
+    float2 cornerP = max(abs(p) - (halfSize - float2(r)), float2(0.0));
+    float cornerBoost = 1.0 + 0.48 * clamp(length(cornerP) / max(r, 1.0), 0.0, 1.0);
 
     float2 n = sdNormal(p, halfSize, r);
 
-    // Bend inward like a thick convex glass slab magnifying the perimeter
-    float2 shift = -n * lensCurve * uRefractionStrength;
-    float2 chroma = -n * (lensCurve + 0.12 * u) * uChromaticAmount;
+    // Inward Snell refraction pulling interior artwork cleanly around the curved glass lip
+    float2 shift = -n * lensCurve * uRefractionStrength * cornerBoost;
+    float2 chromaVec = -n * (u2 * 0.85 + u4 * 0.65) * uChromaticAmount * cornerBoost;
 
     float2 uvG = clamp(fragCoord + shift, float2(0.5), safeSize - float2(0.5));
-    float2 uvR = clamp(uvG + chroma, float2(0.5), safeSize - float2(0.5));
-    float2 uvB = clamp(uvG - chroma, float2(0.5), safeSize - float2(0.5));
+    float2 uvR = clamp(uvG + chromaVec, float2(0.5), safeSize - float2(0.5));
+    float2 uvB = clamp(uvG - chromaVec, float2(0.5), safeSize - float2(0.5));
 
     half4 gCol = content.eval(uvG);
     half rCh = content.eval(uvR).r;
     half bCh = content.eval(uvB).b;
     float3 rgb = float3(rCh, gCol.g, bCh);
 
-    // Subtle internal magnification boost along meniscus brightens glass rim naturally
+    // Jewel-tone vibrancy lift without washing out or graying dark imagery
     float luma = dot(rgb, float3(0.2126, 0.7152, 0.0722));
     rgb = mix(float3(luma), rgb, uSaturation);
 
-    // Slight crystalline luminance lift on translucent glass body
-    rgb = rgb * 1.06 + float3(0.015, 0.016, 0.022);
-
-    // Balanced translucent glass tint (stays genuinely glass-clear rather than muddy opaque)
+    // Whisper-light tinted optical body (genuinely transparent, never opaque gray/black)
     rgb = mix(rgb, uTintColor.rgb, uTintAlpha);
 
-    // Physical dark inner meniscus trough right inside the outer highlight lip (adds real 3D thickness!)
-    float troughCoord = (distIn - 5.2) / 4.2;
+    // Subtle dark internal meniscus band inside the curved bevel for physical 3D glass thickness
+    float troughCoord = (distIn - 5.8) / 5.0;
     float trough = exp(-(troughCoord * troughCoord)) * uInnerTrough;
     rgb *= (1.0 - trough);
 
-    // Directional Apple studio lighting vectors
-    float lightTop = clamp(dot(n, normalize(float2(-0.46, -0.89))), 0.0, 1.0);
-    float lightSide = clamp(1.0 - abs(dot(n, normalize(float2(0.85, -0.52)))), 0.0, 1.0);
-    float bounceBottom = clamp(dot(n, normalize(float2(0.42, 0.91))), 0.0, 1.0);
+    // Restrained directional grazing light (fades to ZERO along flat sides — no white outline box!)
+    float lightTop = pow(clamp(dot(n, normalize(float2(-0.52, -0.85))), 0.0, 1.0), 2.4);
+    float lightBottomRight = pow(clamp(dot(n, normalize(float2(0.56, 0.83))), 0.0, 1.0), 2.8);
+    float grazingCorner = clamp(cornerBoost - 1.0, 0.0, 0.5) * 2.0;
 
-    // Razor-sharp Fresnel outer catch-light (pure white studio lip)
-    float outerLip = 1.0 - smoothstep(0.0, 2.6, distIn);
-    float innerCausticCoord = (distIn - 2.6) / 2.2;
-    float caustic = exp(-(innerCausticCoord * innerCausticCoord)) * 0.34;
+    float razorLip = 1.0 - smoothstep(0.0, 1.8, distIn);
+    float innerCausticCoord = (distIn - 2.4) / 2.2;
+    float innerCaustic = exp(-(innerCausticCoord * innerCausticCoord));
 
-    // Subtle prismatic iridescence glint along grazing side corners
-    float prismBand = (1.0 - smoothstep(0.0, 5.5, distIn)) * (0.25 + 0.75 * u) * (0.35 + 0.65 * bounceBottom);
-    float3 prismTint = float3(0.58, 0.76, 1.0) * (1.0 - lightTop) + float3(1.0, 0.88, 0.96) * lightTop;
+    // Delicate iridescent prism shimmer strictly inside the curved corner bevel
+    float prismMask = (1.0 - smoothstep(0.0, 7.5, distIn)) * (0.28 + 0.72 * grazingCorner) * (lightTop + lightBottomRight);
+    float3 prismColor = mix(float3(0.52, 0.82, 1.0), float3(1.0, 0.72, 0.96), lightTop);
 
-    float spec = (outerLip * (0.28 + 0.78 * lightTop + 0.14 * lightSide) + caustic * (0.22 + 0.78 * lightTop)) * uRimGlow;
-    rgb += float3(1.0) * (spec * 0.72);
-    rgb += prismTint * (prismBand * 0.14 * uRimGlow);
-    rgb += uTintColor.rgb * (outerLip * bounceBottom * 0.38 * uRimGlow);
+    float spec = razorLip * (0.34 * lightTop + 0.16 * lightBottomRight + 0.08 * grazingCorner)
+        + innerCaustic * (0.22 * lightTop + 0.10 * lightBottomRight);
+    rgb += float3(1.0) * (spec * uRimGlow);
+    rgb += prismColor * (prismMask * 0.24 * uRimGlow);
+    rgb += uTintColor.rgb * (razorLip * lightBottomRight * 0.28 * uRimGlow);
 
-    // Broad convex glass dome reflection across upper half
-    float domeY = clamp(1.0 - (fragCoord.y / max(safeSize.y * 0.56, 1.0)), 0.0, 1.0);
-    float domeSheen = domeY * domeY * (1.0 - 0.55 * u) * uDomeSheen;
-    rgb += float3(1.0) * domeSheen;
+    // Whisper-soft upper dome specular sheen (zero heavy flat gradient bar)
+    float domeY = clamp(1.0 - (fragCoord.y / max(safeSize.y * 0.50, 1.0)), 0.0, 1.0);
+    rgb += float3(1.0) * (domeY * domeY * (1.0 - 0.65 * u) * uDomeSheen);
 
-    // Interactive touch-point liquid caustic shimmer + boosted rim glare
+    // Fluid interactive touch-point caustic glow + grazing rim flare
     if (uPressActive > 0.001) {
         float touchDist = length(fragCoord - uPressPos);
-        float maxR = max(safeSize.x, safeSize.y) * 0.76;
+        float maxR = max(safeSize.x, safeSize.y) * 0.78;
         float glowT = 1.0 - smoothstep(0.0, maxR, touchDist);
         float glow = glowT * glowT * uPressActive;
-        rgb += float3(1.0) * (glow * 0.24);
-        rgb += float3(1.0) * (outerLip * glowT * 0.38 * uPressActive);
-        rgb += uTintColor.rgb * (glow * 0.12);
+        rgb += float3(1.0) * (glow * 0.22);
+        rgb += prismColor * (razorLip * glowT * 0.34 * uPressActive);
+        rgb += uTintColor.rgb * (glow * 0.10);
     }
 
-    return half4(clamp(rgb, 0.0, 1.0), 1.0);
+    return half4(clamp(rgb, 0.0, 1.0), max(gCol.a, 0.92));
 }
 """
 
@@ -356,14 +356,14 @@ private fun buildLiquidGlassRenderEffect(
 ): RenderEffect? = runCatching {
     val safeW = size.width.coerceAtLeast(2f)
     val safeH = size.height.coerceAtLeast(2f)
-    val scaleFactor = (density / 2.75f).coerceIn(0.65f, 1.45f)
+    val scaleFactor = (density / 2.75f).coerceIn(0.65f, 1.50f)
 
     shader.setFloatUniform("uSize", safeW, safeH)
     shader.setFloatUniform(
         "uCornerRadius",
         LiquidGlassMath.clampCornerRadiusPx(cornerRadiusPx, safeW, safeH),
     )
-    shader.setFloatUniform("uRimWidth", (spec.rimWidthDp * density).coerceAtLeast(6f))
+    shader.setFloatUniform("uRimWidth", (spec.rimWidthDp * density).coerceAtLeast(8f))
     shader.setFloatUniform("uRefractionStrength", spec.refractionPx * scaleFactor)
     shader.setFloatUniform("uChromaticAmount", spec.chromaticPx * scaleFactor)
     shader.setFloatUniform("uSaturation", spec.saturation)
@@ -371,14 +371,14 @@ private fun buildLiquidGlassRenderEffect(
     shader.setFloatUniform("uInnerTrough", spec.innerTroughAlpha)
     shader.setFloatUniform("uDomeSheen", spec.domeSheenAlpha)
     shader.setFloatUniform("uTintColor", tintColor.red, tintColor.green, tintColor.blue, 1f)
-    shader.setFloatUniform("uTintAlpha", veilAlpha.coerceIn(0.04f, 0.56f))
+    shader.setFloatUniform("uTintAlpha", veilAlpha.coerceIn(0.02f, 0.36f))
 
     val safePressX = if (pressPos.x.isFinite()) pressPos.x else safeW * 0.5f
     val safePressY = if (pressPos.y.isFinite()) pressPos.y else safeH * 0.5f
     shader.setFloatUniform("uPressActive", pressActive.coerceIn(0f, 1f))
     shader.setFloatUniform("uPressPos", safePressX, safePressY)
 
-    val safeBlur = blurPx.coerceIn(1f, 72f)
+    val safeBlur = blurPx.coerceIn(0.6f, 72f)
     val blurEffect = RenderEffect.createBlurEffect(safeBlur, safeBlur, Shader.TileMode.CLAMP)
     val shaderEffect = RenderEffect.createRuntimeShaderEffect(shader, "content")
     RenderEffect.createChainEffect(shaderEffect, blurEffect)
@@ -388,11 +388,11 @@ private fun buildLiquidGlassRenderEffect(
  * Primary Expo `GlassView` / Apple iOS 26 `UIGlassEffect` surface.
  *
  * Rendering tiers:
- * - Android 13+ (API 33+) with live backdrop: crisp center blur + convex meniscus SDF refraction +
- *   prismatic corner RGB dispersion + 3D inner bevel trough + interactive touch caustic shimmer.
- * - Android 12 (API 31–32) with live backdrop: live backdrop slice + GPU blur + layered 3D optics.
- * - API 24–30, Reduced Motion, or non-hosted inline pills: luminous multi-layer 3D optical glass
- *   with dome sheen, dark thickness trough, razor top Fresnel lip, and iridescent bottom bounce.
+ * - Android 13+ (API 33+) with live backdrop: razor-clear center (`CLEAR`) or silky frost (`REGULAR`)
+ *   + strong convex meniscus SDF refraction + curved-corner RGB prismatic dispersion + zero white border.
+ * - Android 12 (API 31–32) with live backdrop: live backdrop slice + GPU blur + feather-thin grazing glint.
+ * - API 24–30, Reduced Motion, or non-hosted inline pills: borderless ultra-transparent optical glass
+ *   defined by soft elevation shadow, subtle inner thickness trough, and corner-only prism glints.
  */
 @Composable
 fun GlassView(
@@ -401,12 +401,12 @@ fun GlassView(
     glassEffectStyle: GlassEffectStyle = GlassEffectStyle.CLEAR,
     isInteractive: Boolean = false,
     tintColor: Color? = null,
-    tintAlpha: Float = 0.08f,
-    baseAlpha: Float = 0.42f,
+    tintAlpha: Float = 0.06f,
+    baseAlpha: Float = 0.24f,
     elevated: Boolean = false,
     enableBlur: Boolean = true,
     blurRadius: Dp? = null,
-    borderAlpha: Float = 0.22f,
+    borderAlpha: Float = 0.14f,
     contentAlignment: Alignment = Alignment.TopStart,
     content: @Composable BoxScope.() -> Unit,
 ) {
@@ -441,15 +441,14 @@ fun GlassView(
     val pressProgress by animateFloatAsState(
         targetValue = if (isInteractive && isPressed) 1f else 0f,
         animationSpec = if (isPressed) {
-            spring(dampingRatio = 0.62f, stiffness = 580f)
+            spring(dampingRatio = 0.60f, stiffness = 580f)
         } else {
-            tween(durationMillis = if (reducedMotion) 80 else 300)
+            tween(durationMillis = if (reducedMotion) 80 else 280)
         },
         label = "glass_press_progress",
     )
-    // Authentic Apple liquid jelly squish expand on touch
     val interactiveScaleX by animateFloatAsState(
-        targetValue = if (isInteractive && isPressed && !reducedMotion) 1.036f else 1f,
+        targetValue = if (isInteractive && isPressed && !reducedMotion) 1.038f else 1f,
         animationSpec = spring(dampingRatio = 0.56f, stiffness = 460f),
         label = "glass_scale_x",
     )
@@ -460,18 +459,17 @@ fun GlassView(
     )
 
     val effectiveTintColor = lerp(
-        if (glassEffectStyle == GlassEffectStyle.CLEAR) Color(0xFF1E2028) else Color(0xFF1A1B22),
+        Color.White,
         animatedTint,
-        tintAlpha.coerceIn(0f, 0.42f),
+        tintAlpha.coerceIn(0f, 0.72f),
     )
     val effectiveVeilAlpha = if (canUseBackdropBlur) {
         spec.veilAlpha
     } else {
-        // Luminous translucent glass rather than heavy opaque slabs on inline pills
         if (glassEffectStyle == GlassEffectStyle.CLEAR) {
-            (baseAlpha * 0.62f).coerceIn(0.24f, 0.52f)
+            (baseAlpha * 0.42f).coerceIn(0.06f, 0.22f)
         } else {
-            (baseAlpha * 0.85f).coerceIn(0.38f, 0.68f)
+            (baseAlpha * 0.60f).coerceIn(0.12f, 0.30f)
         }
     }
 
@@ -492,22 +490,6 @@ fun GlassView(
         }
     }
 
-    // Asymmetric razor-crisp Apple Fresnel double-rim with subtle prismatic bounce
-    val topRim = Color.White.copy(
-        alpha = (spec.topSpecularAlpha + borderAlpha * 0.35f + pressProgress * 0.22f).coerceIn(0.38f, 0.96f),
-    )
-    val sideRim = Color.White.copy(
-        alpha = (spec.sideSpecularAlpha + pressProgress * 0.16f).coerceIn(0.14f, 0.54f),
-    )
-    val prismBounce = lerp(Color(0xFF9AC5FF), animatedTint, 0.58f).copy(
-        alpha = (0.34f + tintAlpha * 0.8f + pressProgress * 0.20f).coerceIn(0.22f, 0.68f),
-    )
-    val outerRimBrush = Brush.linearGradient(
-        colors = listOf(topRim, sideRim, Color.White.copy(alpha = 0.08f), prismBounce),
-        start = Offset.Zero,
-        end = Offset(surfaceSize.width.coerceAtLeast(1f) * 0.62f, surfaceSize.height.coerceAtLeast(1f)),
-    )
-
     val rootMod = modifier
         .graphicsLayer {
             scaleX = interactiveScaleX
@@ -516,10 +498,10 @@ fun GlassView(
         .then(
             if (elevated) {
                 Modifier.shadow(
-                    elevation = 20.dp,
+                    elevation = 22.dp,
                     shape = shape,
-                    ambientColor = animatedTint.copy(alpha = 0.34f),
-                    spotColor = Color.Black.copy(alpha = 0.78f),
+                    ambientColor = animatedTint.copy(alpha = 0.24f),
+                    spotColor = Color.Black.copy(alpha = 0.68f),
                 )
             } else {
                 Modifier
@@ -534,7 +516,7 @@ fun GlassView(
         }
         .then(
             if (isInteractive) {
-                // Non-consuming observer preserves ripples, clicks, and swipe gestures seamlessly
+                // Non-consuming pointer observer preserves ripples, clicks, and swipe gestures seamlessly
                 Modifier.pointerInput(Unit) {
                     awaitPointerEventScope {
                         while (true) {
@@ -556,7 +538,7 @@ fun GlassView(
         .clip(shape)
 
     Box(modifier = rootMod, contentAlignment = contentAlignment) {
-        // Layer 1–3: Isolated backdrop slice + optical blur + AGSL convex lens refraction
+        // Layer 1: Isolated transparent backdrop slice + light optical soften + AGSL convex lens warp
         if (canUseBackdropBlur && backdrop != null) {
             Box(
                 modifier = Modifier
@@ -598,8 +580,6 @@ fun GlassView(
                         }
                     }
                     .drawWithContent {
-                        // Deep translucent base avoids empty transparent holes behind glass edges
-                        drawRect(color = Color(0xFF0A0A0F))
                         if (backdrop.hasRecordedFrame && !backdrop.isRecording && !backdrop.layer.isReleased) {
                             val rel = LiquidGlassMath.computeBackdropOffset(surfaceRootPos, backdrop.rootPosition)
                             if (rel.x.isFinite() && rel.y.isFinite()) {
@@ -610,7 +590,7 @@ fun GlassView(
                         }
                     },
             )
-            // Subtle glass veil on API 31–32 (API 33+ composites tint/vibrancy directly in AGSL)
+            // Whisper-light optical veil on API 31–32 only (API 33+ composites tint directly in AGSL)
             if (runtimeShader == null) {
                 Box(
                     modifier = Modifier
@@ -619,19 +599,19 @@ fun GlassView(
                 )
             }
         } else {
-            // High-craft luminous translucent glass slab for inline chips & API 24–30 fallback
+            // Ultra-transparent borderless fallback for inline chips & older API levels
             Box(
                 modifier = Modifier
                     .matchParentSize()
                     .background(
                         brush = Brush.verticalGradient(
                             colors = listOf(
-                                lerp(effectiveTintColor, Color.White, 0.18f).copy(
-                                    alpha = (effectiveVeilAlpha + 0.10f).coerceIn(0.24f, 0.68f),
+                                lerp(effectiveTintColor, Color.White, 0.25f).copy(
+                                    alpha = (effectiveVeilAlpha + 0.05f).coerceIn(0.08f, 0.34f),
                                 ),
-                                effectiveTintColor.copy(alpha = effectiveVeilAlpha.coerceIn(0.16f, 0.56f)),
-                                lerp(effectiveTintColor, Color(0xFF0B0C12), 0.35f).copy(
-                                    alpha = (effectiveVeilAlpha + 0.08f).coerceIn(0.22f, 0.62f),
+                                effectiveTintColor.copy(alpha = effectiveVeilAlpha.coerceIn(0.04f, 0.24f)),
+                                lerp(effectiveTintColor, Color(0xFF0A0D18), 0.22f).copy(
+                                    alpha = (effectiveVeilAlpha + 0.03f).coerceIn(0.06f, 0.28f),
                                 ),
                             ),
                         ),
@@ -639,8 +619,7 @@ fun GlassView(
             )
         }
 
-        // Layer 4: Physical 3D Liquid Glass meniscus — dome reflection, dark thickness trough,
-        // razor-sharp specular lip, bottom iridescent bounce, and interactive touch caustic
+        // Layer 2: Feather-thin grazing corner specular glint & optical depth trough (NO solid white border!)
         Box(
             modifier = Modifier
                 .matchParentSize()
@@ -648,49 +627,58 @@ fun GlassView(
                     val safeR = LiquidGlassMath.clampCornerRadiusPx(cornerRadiusPx, size.width, size.height)
                     val cr = CornerRadius(safeR, safeR)
 
-                    // Subtle dark inner meniscus trough right inside the outer lip (creates 3D glass thickness)
-                    if (runtimeShader == null && size.minDimension > 10f) {
-                        val inset = 2.6.dp.toPx()
-                        val innerR = (safeR - inset).coerceAtLeast(1f)
-                        drawRoundRect(
-                            color = Color.Black.copy(alpha = spec.innerTroughAlpha * 0.65f),
-                            topLeft = Offset(inset, inset),
-                            size = Size((size.width - inset * 2f).coerceAtLeast(1f), (size.height - inset * 2f).coerceAtLeast(1f)),
-                            cornerRadius = CornerRadius(innerR, innerR),
-                            style = Stroke(width = 3.2.dp.toPx()),
-                        )
-                    }
-
-                    // Upper curved glass dome catch-light reflection
-                    drawRect(
-                        brush = Brush.verticalGradient(
-                            colors = listOf(
-                                Color.White.copy(alpha = spec.domeSheenAlpha * (if (glassEffectStyle == GlassEffectStyle.CLEAR) 1.05f else 0.80f)),
-                                Color.White.copy(alpha = 0.04f),
-                                Color.Transparent,
-                            ),
-                            startY = 0f,
-                            endY = size.height * 0.48f,
-                        ),
-                    )
-
-                    // Opposite lower iridescent caustic bounce (unmistakable Apple glass signature!)
                     if (runtimeShader == null) {
-                        drawRoundRect(
-                            brush = Brush.linearGradient(
-                                colors = listOf(
-                                    Color.Transparent,
-                                    Color(0xFF8CC5FF).copy(alpha = 0.05f),
-                                    animatedTint.copy(alpha = 0.14f),
+                        // Subtle inner meniscus shadow band creates thick-slab depth without white wireframe
+                        if (size.minDimension > 10f) {
+                            val inset = 2.2.dp.toPx()
+                            val innerR = (safeR - inset).coerceAtLeast(1f)
+                            drawRoundRect(
+                                color = Color.Black.copy(alpha = spec.innerTroughAlpha * 0.55f),
+                                topLeft = Offset(inset, inset),
+                                size = Size(
+                                    (size.width - inset * 2f).coerceAtLeast(1f),
+                                    (size.height - inset * 2f).coerceAtLeast(1f),
                                 ),
-                                start = Offset(size.width * 0.15f, size.height * 0.40f),
-                                end = Offset(size.width, size.height),
+                                cornerRadius = CornerRadius(innerR, innerR),
+                                style = Stroke(width = 2.4.dp.toPx()),
+                            )
+                        }
+
+                        // Soft upper dome sheen fading completely away before midpoint
+                        drawRect(
+                            brush = Brush.verticalGradient(
+                                colors = listOf(
+                                    Color.White.copy(alpha = spec.domeSheenAlpha),
+                                    Color.Transparent,
+                                ),
+                                startY = 0f,
+                                endY = size.height * 0.42f,
                             ),
+                        )
+
+                        // Directional hairline corner specular catch-lights (transparent across flat sides!)
+                        val topLeftGlint = (spec.topSpecularAlpha * (0.75f + borderAlpha) + pressProgress * 0.20f)
+                            .coerceIn(0.18f, 0.56f)
+                        val bottomPrism = (0.20f + tintAlpha * 0.5f + pressProgress * 0.16f)
+                            .coerceIn(0.12f, 0.38f)
+                        val hairlineBrush = Brush.linearGradient(
+                            0.0f to Color.White.copy(alpha = topLeftGlint),
+                            0.22f to Color.White.copy(alpha = spec.sideSpecularAlpha),
+                            0.48f to Color.Transparent,
+                            0.62f to Color.Transparent,
+                            0.84f to Color(0xFF8CC5FF).copy(alpha = bottomPrism * 0.65f),
+                            1.0f to lerp(Color(0xFFF3A7FF), animatedTint, 0.55f).copy(alpha = bottomPrism),
+                            start = Offset.Zero,
+                            end = Offset(size.width, size.height),
+                        )
+                        drawRoundRect(
+                            brush = hairlineBrush,
                             cornerRadius = cr,
+                            style = Stroke(width = 0.65.dp.toPx()),
                         )
                     }
 
-                    // Dynamic touch-point caustic glow on press (extra punch on API < 33 & non-backdrop chips)
+                    // Dynamic touch-point liquid caustic shimmer on press (fallback & non-AGSL surfaces)
                     if (pressProgress > 0.01f && runtimeShader == null) {
                         val radius = size.maxDimension * 0.78f
                         val safeX = if (pressPoint.x.isFinite()) pressPoint.x else size.width * 0.5f
@@ -698,8 +686,8 @@ fun GlassView(
                         drawCircle(
                             brush = Brush.radialGradient(
                                 colors = listOf(
-                                    Color.White.copy(alpha = 0.34f * pressProgress),
-                                    animatedTint.copy(alpha = 0.16f * pressProgress),
+                                    Color.White.copy(alpha = 0.28f * pressProgress),
+                                    animatedTint.copy(alpha = 0.14f * pressProgress),
                                     Color.Transparent,
                                 ),
                                 center = Offset(safeX, safeY),
@@ -709,11 +697,10 @@ fun GlassView(
                             center = Offset(safeX, safeY),
                         )
                     }
-                }
-                .border(width = 1.dp, brush = outerRimBrush, shape = shape),
+                },
         )
 
-        // Layer 5: Sharp, unblurred foreground icons and typography
+        // Layer 3: Sharp, unblurred foreground icons and typography
         content()
     }
 }
@@ -726,12 +713,12 @@ fun LiquidGlassSurface(
     style: LiquidGlassStyle = GlassEffectStyle.CLEAR,
     isInteractive: Boolean = false,
     tintColor: Color? = null,
-    tintAlpha: Float = 0.08f,
-    baseAlpha: Float = 0.42f,
+    tintAlpha: Float = 0.06f,
+    baseAlpha: Float = 0.24f,
     elevated: Boolean = false,
     enableBlur: Boolean = true,
     blurRadius: Dp? = null,
-    borderAlpha: Float = 0.22f,
+    borderAlpha: Float = 0.14f,
     contentAlignment: Alignment = Alignment.TopStart,
     content: @Composable BoxScope.() -> Unit,
 ) {
@@ -754,8 +741,7 @@ fun LiquidGlassSurface(
 
 /**
  * Expo `GlassContainer` / Apple iOS 26 `UIGlassContainerEffect` layout group.
- * Visually unites adjacent circular or pill controls inside one seamless fused liquid glass capsule
- * with smooth specular top sheen, subtle inner meniscus trough, and crisp double-rim optics.
+ * Visually unites adjacent circular or pill controls inside one seamless crystal-clear capsule.
  */
 @Composable
 fun GlassContainer(
@@ -774,10 +760,10 @@ fun GlassContainer(
         shape = shape,
         glassEffectStyle = glassEffectStyle,
         isInteractive = isInteractive,
-        tintAlpha = 0.06f,
-        baseAlpha = 0.36f,
+        tintAlpha = 0.04f,
+        baseAlpha = 0.20f,
         elevated = elevated,
-        borderAlpha = 0.26f,
+        borderAlpha = 0.14f,
         contentAlignment = Alignment.Center,
     ) {
         Row(
@@ -790,7 +776,7 @@ fun GlassContainer(
 }
 
 /**
- * Interactive Apple Liquid Glass capsule pill used for filter chips, badges,
+ * Interactive crystal-clear Apple Liquid Glass capsule pill used for filter chips, badges,
  * and floating round action buttons across Home, Search, Library, History, and Player.
  */
 @Composable
@@ -811,10 +797,10 @@ fun GlassControlPill(
         glassEffectStyle = style,
         isInteractive = isInteractive,
         tintColor = targetTint,
-        tintAlpha = if (selected) 0.34f else 0.06f,
-        baseAlpha = if (selected) 0.62f else 0.36f,
+        tintAlpha = if (selected) 0.26f else 0.04f,
+        baseAlpha = if (selected) 0.42f else 0.18f,
         elevated = selected,
-        borderAlpha = if (selected) 0.44f else 0.22f,
+        borderAlpha = if (selected) 0.26f else 0.12f,
         contentAlignment = contentAlignment,
         content = content,
     )

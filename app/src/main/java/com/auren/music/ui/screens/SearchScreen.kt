@@ -68,7 +68,11 @@ import com.auren.music.ui.components.AurenArtwork
 import com.auren.music.ui.components.EmptyStatePanel
 import com.auren.music.ui.components.ErrorRetryBanner
 import com.auren.music.ui.components.GlassControlPill
+import com.auren.music.ui.components.GlassEffectStyle
 import com.auren.music.ui.components.LiquidGlassSurface
+import com.auren.music.ui.components.LocalLiquidGlassBackdrop
+import com.auren.music.ui.components.liquidGlassBackdropSource
+import com.auren.music.ui.components.rememberLiquidGlassBackdropState
 import com.auren.music.ui.components.SkeletonTrackList
 import com.auren.music.ui.components.TrackListRow
 import com.auren.music.ui.theme.AurenEditorialType
@@ -102,119 +106,51 @@ fun SearchScreen(
     val keyboard = LocalSoftwareKeyboardController.current
     val extras = LocalAurenColors.current
 
-    Column(
+    val showFilters = state.hasSearched || state.query.isNotBlank()
+    val searchHeaderBackdrop = rememberLiquidGlassBackdropState()
+
+    Box(
         modifier = modifier
             .fillMaxSize()
-            .background(MaterialTheme.colorScheme.background)
-            .windowInsetsPadding(WindowInsets.statusBars),
+            .background(MaterialTheme.colorScheme.background),
     ) {
-        // Editorial header + floating Liquid Glass search bar
-        Column(modifier = Modifier.padding(horizontal = 20.dp, vertical = 12.dp)) {
-            Text("Search", style = AurenEditorialType.serifHero, color = AurenTextPrimary)
-            Spacer(Modifier.height(14.dp))
-            LiquidGlassSurface(
+        // Isolated scrolling backdrop layer (strictly non-recursive sibling)
+        androidx.compose.runtime.CompositionLocalProvider(
+            LocalLiquidGlassBackdrop provides null,
+        ) {
+            Box(
                 modifier = Modifier
-                    .fillMaxWidth()
-                    .height(54.dp),
-                shape = RoundedCornerShape(27.dp),
-                style = com.auren.music.ui.components.GlassEffectStyle.REGULAR,
-                isInteractive = true,
-                tintAlpha = 0.08f,
-                baseAlpha = 0.44f,
-                elevated = true,
-                borderAlpha = 0.28f,
+                    .fillMaxSize()
+                    .liquidGlassBackdropSource(searchHeaderBackdrop),
             ) {
-                TextField(
-                    value = state.query,
-                    onValueChange = onQueryChange,
-                    placeholder = {
-                        Text(
-                            stringResource(R.string.search_placeholder),
-                            color = AurenTextMuted,
-                            style = MaterialTheme.typography.bodyMedium,
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(260.dp)
+                        .background(
+                            Brush.radialGradient(
+                                colors = listOf(
+                                    extras.adaptive.vibrant.copy(alpha = 0.20f),
+                                    extras.adaptive.complementary.copy(alpha = 0.08f),
+                                    Color.Transparent,
+                                ),
+                                center = androidx.compose.ui.geometry.Offset(320f, 100f),
+                                radius = 720f,
+                            )
                         )
-                    },
-                    singleLine = true,
-                    leadingIcon = {
-                        if (state.hasSearched || state.activeCategory != null) {
-                            IconButton(
-                                onClick = {
-                                    keyboard?.hide()
-                                    onClearSearch()
-                                },
-                            ) {
-                                Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.cd_back), tint = AurenTextPrimary)
-                            }
-                        } else {
-                            Icon(Icons.Filled.Search, contentDescription = null, tint = extras.adaptive.vibrant)
-                        }
-                    },
-                    trailingIcon = {
-                        if (state.query.isNotEmpty()) {
-                            IconButton(
-                                onClick = onClearSearch,
-                                modifier = Modifier.testTag("search_clear_button"),
-                            ) {
-                                Icon(Icons.Filled.Close, stringResource(R.string.cd_clear_search), tint = AurenTextSecondary)
-                            }
-                        }
-                    },
-                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                    keyboardActions = KeyboardActions(onSearch = {
-                        keyboard?.hide()
-                        onSubmit(null)
-                    }),
-                    colors = TextFieldDefaults.colors(
-                        focusedContainerColor = Color.Transparent,
-                        unfocusedContainerColor = Color.Transparent,
-                        focusedIndicatorColor = Color.Transparent,
-                        unfocusedIndicatorColor = Color.Transparent,
-                        cursorColor = extras.adaptive.vibrant,
-                        focusedTextColor = AurenTextPrimary,
-                        unfocusedTextColor = AurenTextPrimary,
-                    ),
+                )
+                LazyColumn(
                     modifier = Modifier
                         .fillMaxSize()
-                        .testTag("search_input"),
-                )
-            }
-        }
-
-        // Filter pills when searching
-        if (state.hasSearched || state.query.isNotBlank()) {
-            LazyRow(
-                contentPadding = PaddingValues(horizontal = 20.dp, vertical = 6.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                items(SearchFilter.entries) { f ->
-                    val selected = f == state.filter
-                    GlassControlPill(
-                        selected = selected,
-                        modifier = Modifier
-                            .height(48.dp)
-                            .clickable { onSelectFilter(f) }
-                            .testTag("search_filter_${f.name.lowercase()}"),
-                    ) {
-                        Text(
-                            f.label,
-                            style = MaterialTheme.typography.labelLarge,
-                            color = if (selected) AurenTextPrimary else AurenTextSecondary,
-                            maxLines = 1,
-                            modifier = Modifier.padding(horizontal = 16.dp),
-                        )
-                    }
-                }
-            }
-        }
-
-        LazyColumn(
-            modifier = Modifier
-                .fillMaxSize()
-                .testTag("search_results_list"),
-            contentPadding = PaddingValues(top = 8.dp, bottom = 190.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            if (state.errorMessage != null) {
+                        .windowInsetsPadding(WindowInsets.statusBars)
+                        .testTag("search_results_list"),
+                    contentPadding = PaddingValues(
+                        top = if (showFilters) 196.dp else 138.dp,
+                        bottom = 190.dp,
+                    ),
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    if (state.errorMessage != null) {
                 item {
                     ErrorRetryBanner(
                         message = state.errorMessage,
@@ -478,6 +414,117 @@ fun SearchScreen(
                                     }
                                     if (pair.size == 1) Spacer(Modifier.weight(1f))
                                 }
+                            }
+                        }
+                    }
+                }
+                }
+                }
+            }
+        }
+
+        // Pinned floating Liquid Glass search header sampling live scrolling results behind it
+        androidx.compose.runtime.CompositionLocalProvider(
+            LocalLiquidGlassBackdrop provides searchHeaderBackdrop,
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .align(Alignment.TopCenter)
+                    .windowInsetsPadding(WindowInsets.statusBars),
+            ) {
+                Column(modifier = Modifier.padding(horizontal = 20.dp, vertical = 12.dp)) {
+                    Text("Search", style = AurenEditorialType.serifHero, color = AurenTextPrimary)
+                    Spacer(Modifier.height(12.dp))
+                    LiquidGlassSurface(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(54.dp),
+                        shape = RoundedCornerShape(27.dp),
+                        style = GlassEffectStyle.REGULAR,
+                        isInteractive = true,
+                        tintAlpha = 0.06f,
+                        baseAlpha = 0.28f,
+                        elevated = true,
+                        borderAlpha = 0.14f,
+                    ) {
+                        TextField(
+                            value = state.query,
+                            onValueChange = onQueryChange,
+                            placeholder = {
+                                Text(
+                                    stringResource(R.string.search_placeholder),
+                                    color = AurenTextMuted,
+                                    style = MaterialTheme.typography.bodyMedium,
+                                )
+                            },
+                            singleLine = true,
+                            leadingIcon = {
+                                if (state.hasSearched || state.activeCategory != null) {
+                                    IconButton(
+                                        onClick = {
+                                            keyboard?.hide()
+                                            onClearSearch()
+                                        },
+                                    ) {
+                                        Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.cd_back), tint = AurenTextPrimary)
+                                    }
+                                } else {
+                                    Icon(Icons.Filled.Search, contentDescription = null, tint = extras.adaptive.vibrant)
+                                }
+                            },
+                            trailingIcon = {
+                                if (state.query.isNotEmpty()) {
+                                    IconButton(
+                                        onClick = onClearSearch,
+                                        modifier = Modifier.testTag("search_clear_button"),
+                                    ) {
+                                        Icon(Icons.Filled.Close, stringResource(R.string.cd_clear_search), tint = AurenTextSecondary)
+                                    }
+                                }
+                            },
+                            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                            keyboardActions = KeyboardActions(onSearch = {
+                                keyboard?.hide()
+                                onSubmit(null)
+                            }),
+                            colors = TextFieldDefaults.colors(
+                                focusedContainerColor = Color.Transparent,
+                                unfocusedContainerColor = Color.Transparent,
+                                focusedIndicatorColor = Color.Transparent,
+                                unfocusedIndicatorColor = Color.Transparent,
+                                cursorColor = extras.adaptive.vibrant,
+                                focusedTextColor = AurenTextPrimary,
+                                unfocusedTextColor = AurenTextPrimary,
+                            ),
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .testTag("search_input"),
+                        )
+                    }
+                }
+
+                if (showFilters) {
+                    LazyRow(
+                        contentPadding = PaddingValues(horizontal = 20.dp, vertical = 4.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        items(SearchFilter.entries) { f ->
+                            val selected = f == state.filter
+                            GlassControlPill(
+                                selected = selected,
+                                modifier = Modifier
+                                    .height(48.dp)
+                                    .clickable { onSelectFilter(f) }
+                                    .testTag("search_filter_${f.name.lowercase()}"),
+                            ) {
+                                Text(
+                                    f.label,
+                                    style = MaterialTheme.typography.labelLarge,
+                                    color = if (selected) AurenTextPrimary else AurenTextSecondary,
+                                    maxLines = 1,
+                                    modifier = Modifier.padding(horizontal = 16.dp),
+                                )
                             }
                         }
                     }

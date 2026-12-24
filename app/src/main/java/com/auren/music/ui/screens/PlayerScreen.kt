@@ -217,9 +217,9 @@ fun PlayerScreen(
     val ambientBrush = Brush.verticalGradient(
         colors = listOf(
             glowColor.copy(alpha = 0.42f),
-            compColor.copy(alpha = 0.16f),
-            Color(0xFF0A0A0D),
-            Color(0xFF060607),
+            compColor.copy(alpha = 0.24f),
+            glowColor.copy(alpha = 0.22f),
+            compColor.copy(alpha = 0.30f),
         )
     )
 
@@ -262,9 +262,9 @@ fun PlayerScreen(
                 modifier = Modifier
                     .fillMaxSize()
                     .graphicsLayer {
-                        alpha = 0.36f
-                        scaleX = 1.18f
-                        scaleY = 1.18f
+                        alpha = 0.62f
+                        scaleX = 1.24f
+                        scaleY = 1.24f
                     },
             )
             Box(
@@ -359,9 +359,9 @@ fun PlayerScreen(
                         .padding(horizontal = 20.dp, vertical = 4.dp),
                     shape = RoundedCornerShape(18.dp),
                     style = GlassEffectStyle.REGULAR,
-                    tintAlpha = 0.14f,
-                    baseAlpha = 0.56f,
-                    borderAlpha = 0.28f,
+                    tintAlpha = 0.10f,
+                    baseAlpha = 0.34f,
+                    borderAlpha = 0.14f,
                 ) {
                     Row(
                         modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
@@ -590,7 +590,7 @@ fun PlayerScreen(
 
                 Spacer(Modifier.height(14.dp))
 
-                // Floating Apple iOS 26 Liquid Glass secondary action capsule bar
+                // Floating Apple iOS 26 crystal-clear Liquid Glass secondary action capsule bar
                 GlassView(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -598,10 +598,10 @@ fun PlayerScreen(
                     shape = CircleShape,
                     glassEffectStyle = GlassEffectStyle.CLEAR,
                     isInteractive = true,
-                    tintAlpha = 0.08f,
-                    baseAlpha = 0.40f,
+                    tintAlpha = 0.04f,
+                    baseAlpha = 0.18f,
                     elevated = true,
-                    borderAlpha = 0.32f,
+                    borderAlpha = 0.12f,
                 ) {
                     Row(
                         modifier = Modifier
@@ -616,12 +616,7 @@ fun PlayerScreen(
                             modifier = Modifier
                                 .clip(CircleShape)
                                 .background(
-                                    if (lyricsActive) accentColor.copy(alpha = 0.22f) else Color.Transparent,
-                                )
-                                .border(
-                                    width = if (lyricsActive) 0.8.dp else 0.dp,
-                                    color = if (lyricsActive) Color.White.copy(alpha = 0.42f) else Color.Transparent,
-                                    shape = CircleShape,
+                                    if (lyricsActive) accentColor.copy(alpha = 0.18f) else Color.Transparent,
                                 ),
                         ) {
                             IconButton(
@@ -642,12 +637,7 @@ fun PlayerScreen(
                             modifier = Modifier
                                 .clip(CircleShape)
                                 .background(
-                                    if (queueActive) accentColor.copy(alpha = 0.22f) else Color.Transparent,
-                                )
-                                .border(
-                                    width = if (queueActive) 0.8.dp else 0.dp,
-                                    color = if (queueActive) Color.White.copy(alpha = 0.42f) else Color.Transparent,
-                                    shape = CircleShape,
+                                    if (queueActive) accentColor.copy(alpha = 0.18f) else Color.Transparent,
                                 ),
                         ) {
                             IconButton(
@@ -668,7 +658,7 @@ fun PlayerScreen(
                             modifier = Modifier
                                 .clip(CircleShape)
                                 .background(
-                                    if (equalizerEnabled) accentColor.copy(alpha = 0.18f) else Color.Transparent,
+                                    if (equalizerEnabled) accentColor.copy(alpha = 0.16f) else Color.Transparent,
                                 ),
                         ) {
                             IconButton(
@@ -687,7 +677,7 @@ fun PlayerScreen(
                             modifier = Modifier
                                 .clip(CircleShape)
                                 .background(
-                                    if (artworkStyle != PlayerArtworkStyle.FULL) accentColor.copy(alpha = 0.18f) else Color.Transparent,
+                                    if (artworkStyle != PlayerArtworkStyle.FULL) accentColor.copy(alpha = 0.16f) else Color.Transparent,
                                 ),
                         ) {
                             IconButton(

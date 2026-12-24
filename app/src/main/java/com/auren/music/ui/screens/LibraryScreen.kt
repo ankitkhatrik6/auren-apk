@@ -81,8 +81,13 @@ import com.auren.music.domain.model.SmartPlaylistKind
 import com.auren.music.domain.model.Track
 import com.auren.music.ui.components.AurenArtwork
 import com.auren.music.ui.components.EmptyStatePanel
+import com.auren.music.ui.components.GlassContainer
 import com.auren.music.ui.components.GlassControlPill
+import com.auren.music.ui.components.GlassEffectStyle
 import com.auren.music.ui.components.LiquidGlassSurface
+import com.auren.music.ui.components.LocalLiquidGlassBackdrop
+import com.auren.music.ui.components.liquidGlassBackdropSource
+import com.auren.music.ui.components.rememberLiquidGlassBackdropState
 import com.auren.music.ui.components.TrackListRow
 import com.auren.music.ui.theme.AurenEditorialType
 import com.auren.music.ui.theme.AurenTextMuted
@@ -158,174 +163,47 @@ fun LibraryScreen(
         if (q.isEmpty()) savedArtists else savedArtists.filter { it.name.lowercase().contains(q) }
     }
 
-    Column(
+    val libHeaderBackdrop = rememberLiquidGlassBackdropState()
+
+    Box(
         modifier = modifier
             .fillMaxSize()
-            .background(MaterialTheme.colorScheme.background)
-            .windowInsetsPadding(WindowInsets.statusBars),
+            .background(MaterialTheme.colorScheme.background),
     ) {
-        // Editorial header with grid/list toggle and quick add
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(start = 20.dp, end = 10.dp, top = 12.dp, bottom = 6.dp),
-            verticalAlignment = Alignment.CenterVertically,
+        // Isolated scrolling backdrop layer (strictly non-recursive sibling)
+        androidx.compose.runtime.CompositionLocalProvider(
+            LocalLiquidGlassBackdrop provides null,
         ) {
-            Text(
-                "Library",
-                style = AurenEditorialType.serifHero,
-                color = AurenTextPrimary,
-                modifier = Modifier.weight(1f),
-            )
-            if (effectiveTab == LibraryTab.PLAYLISTS || effectiveTab == LibraryTab.ALBUMS || effectiveTab == LibraryTab.ARTISTS) {
-                IconButton(
-                    onClick = { isGridView = !isGridView },
-                    modifier = Modifier.testTag("library_view_toggle"),
-                ) {
-                    Icon(
-                        imageVector = if (isGridView) Icons.Filled.ViewList else Icons.Filled.GridView,
-                        contentDescription = stringResource(if (isGridView) R.string.cd_list_view else R.string.cd_grid_view),
-                        tint = AurenTextSecondary,
-                    )
-                }
-            }
-            IconButton(
-                onClick = onQuickAdd,
-                modifier = Modifier.testTag("library_quick_add"),
-            ) {
-                Icon(Icons.Filled.Add, contentDescription = stringResource(R.string.cd_quick_add), tint = AurenTextPrimary)
-            }
-        }
-
-        // Category pills
-        LazyRow(
-            contentPadding = PaddingValues(horizontal = 20.dp, vertical = 6.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            items(libraryDisplayTabs) { tab ->
-                val selected = tab == effectiveTab
-                GlassControlPill(
-                    selected = selected,
-                    modifier = Modifier
-                        .height(48.dp)
-                        .clickable { onSelectTab(tab) }
-                        .testTag("lib_tab_${tab.name.lowercase()}"),
-                ) {
-                    Text(
-                        tab.label,
-                        style = MaterialTheme.typography.labelLarge,
-                        color = if (selected) AurenTextPrimary else AurenTextSecondary,
-                        maxLines = 1,
-                        modifier = Modifier.padding(horizontal = 16.dp),
-                    )
-                }
-            }
-        }
-
-        // Inline search + sort bar
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 20.dp, vertical = 8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            LiquidGlassSurface(
+            Box(
                 modifier = Modifier
-                    .weight(1f)
-                    .height(52.dp),
-                shape = RoundedCornerShape(26.dp),
-                style = com.auren.music.ui.components.GlassEffectStyle.REGULAR,
-                isInteractive = true,
-                tintAlpha = 0.06f,
-                baseAlpha = 0.44f,
-                borderAlpha = 0.26f,
-                enableBlur = false,
+                    .fillMaxSize()
+                    .liquidGlassBackdropSource(libHeaderBackdrop),
             ) {
-                TextField(
-                    value = filterQuery,
-                    onValueChange = { filterQuery = it },
-                    singleLine = true,
-                    placeholder = {
-                        Text(
-                            "Filter ${effectiveTab.label.lowercase()}",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = AurenTextMuted,
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(280.dp)
+                        .background(
+                            Brush.radialGradient(
+                                colors = listOf(
+                                    extras.adaptive.vibrant.copy(alpha = 0.20f),
+                                    extras.adaptive.complementary.copy(alpha = 0.08f),
+                                    Color.Transparent,
+                                ),
+                                center = androidx.compose.ui.geometry.Offset(840f, 110f),
+                                radius = 720f,
+                            )
                         )
-                    },
-                    leadingIcon = {
-                        Icon(Icons.Filled.Search, null, tint = AurenTextMuted, modifier = Modifier.size(18.dp))
-                    },
-                    trailingIcon = {
-                        if (filterQuery.isNotEmpty()) {
-                            IconButton(onClick = { filterQuery = "" }) {
-                                Icon(Icons.Filled.Close, stringResource(R.string.cd_clear_search), tint = AurenTextSecondary, modifier = Modifier.size(16.dp))
-                            }
-                        }
-                    },
-                    colors = TextFieldDefaults.colors(
-                        focusedContainerColor = Color.Transparent,
-                        unfocusedContainerColor = Color.Transparent,
-                        focusedIndicatorColor = Color.Transparent,
-                        unfocusedIndicatorColor = Color.Transparent,
-                        cursorColor = extras.adaptive.vibrant,
-                        focusedTextColor = AurenTextPrimary,
-                        unfocusedTextColor = AurenTextPrimary,
-                    ),
+                )
+
+                LazyColumn(
                     modifier = Modifier
                         .fillMaxSize()
-                        .testTag("library_search_input"),
-                )
-            }
-            if (effectiveTab != LibraryTab.DOWNLOADS) {
-                Box {
-                    GlassControlPill(
-                        modifier = Modifier
-                            .height(48.dp)
-                            .clickable { showSortMenu = true }
-                            .testTag("library_sort_button"),
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 14.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        ) {
-                            Icon(Icons.AutoMirrored.Filled.Sort, null, tint = extras.adaptive.vibrant, modifier = Modifier.size(17.dp))
-                            Text("Sort", style = MaterialTheme.typography.labelLarge, color = AurenTextPrimary)
-                        }
-                    }
-                    DropdownMenu(
-                        expanded = showSortMenu,
-                        onDismissRequest = { showSortMenu = false },
-                        modifier = Modifier.background(Color(0xFF1A1A1F)),
-                    ) {
-                        LibrarySortOrder.entries.forEach { opt ->
-                            DropdownMenuItem(
-                                text = {
-                                    Text(
-                                        opt.label,
-                                        color = if (opt == sortOrder) extras.adaptive.vibrant else AurenTextPrimary,
-                                        fontWeight = if (opt == sortOrder) FontWeight.SemiBold else FontWeight.Normal,
-                                    )
-                                },
-                                onClick = {
-                                    sortOrder = opt
-                                    showSortMenu = false
-                                },
-                            )
-                        }
-                    }
-                }
-            }
-        }
-
-        LazyColumn(
-            modifier = Modifier
-                .fillMaxSize()
-                .testTag("library_content_list"),
-            contentPadding = PaddingValues(top = 8.dp, bottom = 190.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
-        ) {
+                        .windowInsetsPadding(WindowInsets.statusBars)
+                        .testTag("library_content_list"),
+                    contentPadding = PaddingValues(top = 204.dp, bottom = 190.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
             when (effectiveTab) {
                 LibraryTab.PLAYLISTS -> {
                     if (filteredPlaylists.isEmpty()) {
@@ -620,6 +498,178 @@ fun LibraryScreen(
                 }
 
                 LibraryTab.HISTORY -> Unit // Handled by dedicated 4th primary tab
+            }
+                }
+            }
+        }
+
+        // Pinned floating Liquid Glass Library header sampling live scrolling cards behind it
+        androidx.compose.runtime.CompositionLocalProvider(
+            LocalLiquidGlassBackdrop provides libHeaderBackdrop,
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .align(Alignment.TopCenter)
+                    .windowInsetsPadding(WindowInsets.statusBars),
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(start = 20.dp, end = 16.dp, top = 12.dp, bottom = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        "Library",
+                        style = AurenEditorialType.serifHero,
+                        color = AurenTextPrimary,
+                        modifier = Modifier.weight(1f),
+                    )
+                    GlassContainer(
+                        spacing = 2.dp,
+                        elevated = true,
+                        contentPaddingHorizontal = 2.dp,
+                        contentPaddingVertical = 0.dp,
+                    ) {
+                        if (effectiveTab == LibraryTab.PLAYLISTS || effectiveTab == LibraryTab.ALBUMS || effectiveTab == LibraryTab.ARTISTS) {
+                            IconButton(
+                                onClick = { isGridView = !isGridView },
+                                modifier = Modifier.testTag("library_view_toggle"),
+                            ) {
+                                Icon(
+                                    imageVector = if (isGridView) Icons.Filled.ViewList else Icons.Filled.GridView,
+                                    contentDescription = stringResource(if (isGridView) R.string.cd_list_view else R.string.cd_grid_view),
+                                    tint = AurenTextSecondary,
+                                )
+                            }
+                        }
+                        IconButton(
+                            onClick = onQuickAdd,
+                            modifier = Modifier.testTag("library_quick_add"),
+                        ) {
+                            Icon(Icons.Filled.Add, contentDescription = stringResource(R.string.cd_quick_add), tint = AurenTextPrimary)
+                        }
+                    }
+                }
+
+                LazyRow(
+                    contentPadding = PaddingValues(horizontal = 20.dp, vertical = 4.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    items(libraryDisplayTabs) { tab ->
+                        val selected = tab == effectiveTab
+                        GlassControlPill(
+                            selected = selected,
+                            modifier = Modifier
+                                .height(48.dp)
+                                .clickable { onSelectTab(tab) }
+                                .testTag("lib_tab_${tab.name.lowercase()}"),
+                        ) {
+                            Text(
+                                tab.label,
+                                style = MaterialTheme.typography.labelLarge,
+                                color = if (selected) AurenTextPrimary else AurenTextSecondary,
+                                maxLines = 1,
+                                modifier = Modifier.padding(horizontal = 16.dp),
+                            )
+                        }
+                    }
+                }
+
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 20.dp, vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    LiquidGlassSurface(
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(50.dp),
+                        shape = RoundedCornerShape(25.dp),
+                        style = GlassEffectStyle.REGULAR,
+                        isInteractive = true,
+                        tintAlpha = 0.06f,
+                        baseAlpha = 0.28f,
+                        borderAlpha = 0.14f,
+                        enableBlur = true,
+                    ) {
+                        TextField(
+                            value = filterQuery,
+                            onValueChange = { filterQuery = it },
+                            singleLine = true,
+                            placeholder = {
+                                Text(
+                                    "Filter ${effectiveTab.label.lowercase()}",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = AurenTextMuted,
+                                )
+                            },
+                            leadingIcon = {
+                                Icon(Icons.Filled.Search, null, tint = AurenTextMuted, modifier = Modifier.size(18.dp))
+                            },
+                            trailingIcon = {
+                                if (filterQuery.isNotEmpty()) {
+                                    IconButton(onClick = { filterQuery = "" }) {
+                                        Icon(Icons.Filled.Close, stringResource(R.string.cd_clear_search), tint = AurenTextSecondary, modifier = Modifier.size(16.dp))
+                                    }
+                                }
+                            },
+                            colors = TextFieldDefaults.colors(
+                                focusedContainerColor = Color.Transparent,
+                                unfocusedContainerColor = Color.Transparent,
+                                focusedIndicatorColor = Color.Transparent,
+                                unfocusedIndicatorColor = Color.Transparent,
+                                cursorColor = extras.adaptive.vibrant,
+                                focusedTextColor = AurenTextPrimary,
+                                unfocusedTextColor = AurenTextPrimary,
+                            ),
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .testTag("library_search_input"),
+                        )
+                    }
+                    if (effectiveTab != LibraryTab.DOWNLOADS) {
+                        Box {
+                            GlassControlPill(
+                                modifier = Modifier
+                                    .height(48.dp)
+                                    .clickable { showSortMenu = true }
+                                    .testTag("library_sort_button"),
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 14.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                ) {
+                                    Icon(Icons.AutoMirrored.Filled.Sort, null, tint = extras.adaptive.vibrant, modifier = Modifier.size(17.dp))
+                                    Text("Sort", style = MaterialTheme.typography.labelLarge, color = AurenTextPrimary)
+                                }
+                            }
+                            DropdownMenu(
+                                expanded = showSortMenu,
+                                onDismissRequest = { showSortMenu = false },
+                                modifier = Modifier.background(Color(0xFF1A1A1F)),
+                            ) {
+                                LibrarySortOrder.entries.forEach { opt ->
+                                    DropdownMenuItem(
+                                        text = {
+                                            Text(
+                                                opt.label,
+                                                color = if (opt == sortOrder) extras.adaptive.vibrant else AurenTextPrimary,
+                                            )
+                                        },
+                                        onClick = {
+                                            sortOrder = opt
+                                            showSortMenu = false
+                                        },
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
             }
         }
     }

@@ -352,12 +352,14 @@ class AurenCoreUnitTest {
             com.auren.music.ui.components.LiquidGlassStyle.REGULAR,
             elevated = true,
         )
-        // Regular frosted style carries higher veil & stronger blur than Clear optical lens;
-        // Clear keeps sharper center, stronger refraction & brighter chromatic rim.
+        // Clear crystal optical lens keeps ultra-light center soften, minimal veil,
+        // and stronger curved meniscus warp & prism dispersion than Regular frost.
         assertTrue(regular.veilAlpha > clear.veilAlpha)
         assertTrue(regular.blurDp > clear.blurDp)
-        assertTrue(clear.blurDp < 6f)
+        assertTrue(clear.blurDp <= 2.5f)
+        assertTrue(clear.veilAlpha < 0.10f)
         assertTrue(clear.saturation > regular.saturation)
+        assertTrue(clear.refractionPx >= 36f)
         assertTrue(clear.refractionPx > regular.refractionPx)
         assertTrue(clear.chromaticPx > regular.chromaticPx)
         assertTrue(clear.innerTroughAlpha > 0f)
@@ -380,7 +382,7 @@ class AurenCoreUnitTest {
         assertEquals(0f, innerLens, 0.001f)
 
         assertEquals(72f, com.auren.music.ui.components.LiquidGlassMath.clampBlurRadiusPx(40f, 3f), 0.001f)
-        assertEquals(1f, com.auren.music.ui.components.LiquidGlassMath.clampBlurRadiusPx(0f, 2f), 0.001f)
+        assertEquals(0.6f, com.auren.music.ui.components.LiquidGlassMath.clampBlurRadiusPx(0f, 2f), 0.001f)
         assertEquals(30f, com.auren.music.ui.components.LiquidGlassMath.clampCornerRadiusPx(80f, 120f, 60f), 0.001f)
     }
 }

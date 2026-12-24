@@ -68,6 +68,9 @@ import com.auren.music.ui.components.EmptyStatePanel
 import com.auren.music.ui.components.ErrorRetryBanner
 import com.auren.music.ui.components.GlassContainer
 import com.auren.music.ui.components.GlassControlPill
+import com.auren.music.ui.components.LocalLiquidGlassBackdrop
+import com.auren.music.ui.components.liquidGlassBackdropSource
+import com.auren.music.ui.components.rememberLiquidGlassBackdropState
 import com.auren.music.ui.components.SkeletonCardRow
 import com.auren.music.ui.components.SkeletonTrackList
 import com.auren.music.ui.components.TrackListRow
@@ -147,114 +150,83 @@ fun HomeScreen(
         }
     }
 
+    val homeHeaderBackdrop = rememberLiquidGlassBackdropState()
+
     Box(
         modifier = modifier
             .fillMaxSize()
             .background(MaterialTheme.colorScheme.background),
     ) {
-        // Luminous ambient aurora blooms tied to active album artwork so glass catches vivid light
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(380.dp)
-                .background(
-                    Brush.verticalGradient(
-                        colors = listOf(
-                            extras.adaptive.backgroundCompatible.copy(alpha = 0.82f),
-                            extras.adaptive.dominant.copy(alpha = 0.14f),
-                            Color.Transparent,
-                        )
-                    )
-                )
-        )
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(320.dp)
-                .background(
-                    Brush.radialGradient(
-                        colors = listOf(
-                            extras.adaptive.vibrant.copy(alpha = 0.24f),
-                            extras.adaptive.complementary.copy(alpha = 0.10f),
-                            Color.Transparent,
-                        ),
-                        center = androidx.compose.ui.geometry.Offset(920f, 120f),
-                        radius = 760f,
-                    )
-                )
-        )
-
-        PullToRefreshBox(
-            isRefreshing = state.isRefreshing && state.sections.isNotEmpty(),
-            onRefresh = onRefresh,
-            state = pullState,
-            indicator = {
-                PullToRefreshDefaults.Indicator(
-                    state = pullState,
-                    isRefreshing = state.isRefreshing && state.sections.isNotEmpty(),
-                    containerColor = Color(0xFF1A1A20),
-                    color = extras.adaptive.vibrant,
-                    modifier = Modifier
-                        .align(Alignment.TopCenter)
-                        .windowInsetsPadding(WindowInsets.statusBars)
-                        .padding(top = 6.dp),
-                )
-            },
-            modifier = Modifier.fillMaxSize(),
+        // Isolated scrolling backdrop layer (strictly non-recursive sibling for floating masthead glass)
+        androidx.compose.runtime.CompositionLocalProvider(
+            LocalLiquidGlassBackdrop provides null,
         ) {
-            LazyColumn(
+            Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .windowInsetsPadding(WindowInsets.statusBars)
-                    .testTag("home_feed_list"),
-                contentPadding = PaddingValues(top = 10.dp, bottom = 190.dp),
-                verticalArrangement = Arrangement.spacedBy(26.dp),
+                    .liquidGlassBackdropSource(homeHeaderBackdrop),
             ) {
-            // Editorial masthead & wordmark
-            item(key = "header") {
-                Column(modifier = Modifier.padding(horizontal = 20.dp)) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                    ) {
-                        AurenWordmark(
-                            accentColor = extras.adaptive.vibrant,
-                            isPlaying = isPlaying,
+                // Luminous ambient aurora blooms tied to active album artwork so glass catches vivid light
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(380.dp)
+                        .background(
+                            Brush.verticalGradient(
+                                colors = listOf(
+                                    extras.adaptive.backgroundCompatible.copy(alpha = 0.82f),
+                                    extras.adaptive.dominant.copy(alpha = 0.14f),
+                                    Color.Transparent,
+                                )
+                            )
                         )
-                        // Fused Expo GlassContainer uniting quick-add & settings actions
-                        GlassContainer(
-                            spacing = 2.dp,
-                            elevated = true,
-                            contentPaddingHorizontal = 2.dp,
-                            contentPaddingVertical = 0.dp,
-                        ) {
-                            IconButton(
-                                onClick = onQuickAddClick,
-                                modifier = Modifier.testTag("home_quick_add_button"),
-                            ) {
-                                Icon(
-                                    Icons.Filled.Add,
-                                    contentDescription = stringResource(R.string.cd_quick_add),
-                                    tint = AurenTextPrimary,
-                                    modifier = Modifier.size(20.dp),
-                                )
-                            }
-                            IconButton(
-                                onClick = onSettingsClick,
-                                modifier = Modifier.testTag("home_settings_button"),
-                            ) {
-                                Icon(
-                                    Icons.Filled.Settings,
-                                    contentDescription = stringResource(R.string.cd_settings),
-                                    tint = AurenTextPrimary,
-                                    modifier = Modifier.size(19.dp),
-                                )
-                            }
-                        }
-                    }
+                )
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(320.dp)
+                        .background(
+                            Brush.radialGradient(
+                                colors = listOf(
+                                    extras.adaptive.vibrant.copy(alpha = 0.24f),
+                                    extras.adaptive.complementary.copy(alpha = 0.10f),
+                                    Color.Transparent,
+                                ),
+                                center = androidx.compose.ui.geometry.Offset(920f, 120f),
+                                radius = 760f,
+                            )
+                        )
+                )
 
-                    Spacer(Modifier.height(14.dp))
+                PullToRefreshBox(
+                    isRefreshing = state.isRefreshing && state.sections.isNotEmpty(),
+                    onRefresh = onRefresh,
+                    state = pullState,
+                    indicator = {
+                        PullToRefreshDefaults.Indicator(
+                            state = pullState,
+                            isRefreshing = state.isRefreshing && state.sections.isNotEmpty(),
+                            containerColor = Color(0xFF1A1A20),
+                            color = extras.adaptive.vibrant,
+                            modifier = Modifier
+                                .align(Alignment.TopCenter)
+                                .windowInsetsPadding(WindowInsets.statusBars)
+                                .padding(top = 62.dp),
+                        )
+                    },
+                    modifier = Modifier.fillMaxSize(),
+                ) {
+                    LazyColumn(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .windowInsetsPadding(WindowInsets.statusBars)
+                            .testTag("home_feed_list"),
+                        contentPadding = PaddingValues(top = 74.dp, bottom = 190.dp),
+                        verticalArrangement = Arrangement.spacedBy(26.dp),
+                    ) {
+                        // Editorial greeting below the pinned floating glass masthead
+                        item(key = "header") {
+                            Column(modifier = Modifier.padding(horizontal = 20.dp)) {
                     Text(
                         text = greeting,
                         style = AurenEditorialType.serifHero,
@@ -386,6 +358,57 @@ fun HomeScreen(
                 }
             }
 
+            }
+                }
+            }
+        }
+
+        // Pinned Floating Masthead sampling live scrolling Home feed behind its crystal-clear GlassContainer
+        androidx.compose.runtime.CompositionLocalProvider(
+            LocalLiquidGlassBackdrop provides homeHeaderBackdrop,
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .align(Alignment.TopCenter)
+                    .windowInsetsPadding(WindowInsets.statusBars)
+                    .padding(horizontal = 20.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                AurenWordmark(
+                    accentColor = extras.adaptive.vibrant,
+                    isPlaying = isPlaying,
+                )
+                GlassContainer(
+                    spacing = 2.dp,
+                    elevated = true,
+                    contentPaddingHorizontal = 2.dp,
+                    contentPaddingVertical = 0.dp,
+                ) {
+                    IconButton(
+                        onClick = onQuickAddClick,
+                        modifier = Modifier.testTag("home_quick_add_button"),
+                    ) {
+                        Icon(
+                            Icons.Filled.Add,
+                            contentDescription = stringResource(R.string.cd_quick_add),
+                            tint = AurenTextPrimary,
+                            modifier = Modifier.size(20.dp),
+                        )
+                    }
+                    IconButton(
+                        onClick = onSettingsClick,
+                        modifier = Modifier.testTag("home_settings_button"),
+                    ) {
+                        Icon(
+                            Icons.Filled.Settings,
+                            contentDescription = stringResource(R.string.cd_settings),
+                            tint = AurenTextPrimary,
+                            modifier = Modifier.size(19.dp),
+                        )
+                    }
+                }
             }
         }
     }

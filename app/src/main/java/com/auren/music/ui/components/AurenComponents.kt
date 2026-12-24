@@ -456,7 +456,7 @@ fun FloatingBottomChrome(
             )
         }
 
-        // Exact 4-Tab Floating Apple iOS 26 Liquid Glass Navigation Dock with sliding lens pill
+        // Exact 4-Tab Floating Apple iOS 26 Crystal-Clear Liquid Glass Navigation Dock
         GlassView(
             modifier = Modifier
                 .fillMaxWidth()
@@ -465,10 +465,10 @@ fun FloatingBottomChrome(
             shape = RoundedCornerShape(32.dp),
             glassEffectStyle = GlassEffectStyle.CLEAR,
             isInteractive = true,
-            tintAlpha = 0.08f,
-            baseAlpha = 0.42f,
+            tintAlpha = 0.04f,
+            baseAlpha = 0.20f,
             elevated = true,
-            borderAlpha = 0.28f,
+            borderAlpha = 0.12f,
         ) {
             val destinations = TopDestination.entries
             val selectedIndex = destinations.indexOf(selectedDestination).coerceAtLeast(0)
@@ -483,7 +483,7 @@ fun FloatingBottomChrome(
                     animationSpec = spring(dampingRatio = 0.68f, stiffness = 340f),
                     label = "liquid_tab_lens_x",
                 )
-                // Glossy sliding liquid glass active lens capsule (signature iOS 26 tab bar)
+                // Borderless translucent liquid glass active lens capsule (no white outline sticker!)
                 Box(
                     modifier = Modifier
                         .offset(x = lensOffsetX)
@@ -493,20 +493,19 @@ fun FloatingBottomChrome(
                         .background(
                             Brush.verticalGradient(
                                 colors = listOf(
-                                    Color.White.copy(alpha = 0.24f),
-                                    extras.adaptive.vibrant.copy(alpha = 0.16f),
-                                    Color.White.copy(alpha = 0.06f),
+                                    Color.White.copy(alpha = 0.14f),
+                                    extras.adaptive.vibrant.copy(alpha = 0.12f),
+                                    Color.White.copy(alpha = 0.02f),
                                 ),
                             ),
                         )
                         .border(
-                            width = 0.9.dp,
-                            brush = Brush.verticalGradient(
-                                colors = listOf(
-                                    Color.White.copy(alpha = 0.72f),
-                                    Color.White.copy(alpha = 0.16f),
-                                    extras.adaptive.vibrant.copy(alpha = 0.42f),
-                                ),
+                            width = 0.55.dp,
+                            brush = Brush.linearGradient(
+                                0.0f to Color.White.copy(alpha = 0.34f),
+                                0.32f to Color.Transparent,
+                                0.72f to Color.Transparent,
+                                1.0f to extras.adaptive.vibrant.copy(alpha = 0.28f),
                             ),
                             shape = CircleShape,
                         ),
@@ -785,10 +784,10 @@ fun AurenMiniPlayerBar(
                 shape = RoundedCornerShape(22.dp),
                 glassEffectStyle = GlassEffectStyle.REGULAR,
                 isInteractive = true,
-                tintAlpha = 0.14f,
-                baseAlpha = 0.56f,
+                tintAlpha = 0.10f,
+                baseAlpha = 0.34f,
                 elevated = true,
-                borderAlpha = 0.28f,
+                borderAlpha = 0.14f,
                 enableBlur = enableBlur,
             ) {
                 innerContent()
@@ -798,19 +797,19 @@ fun AurenMiniPlayerBar(
             GlassView(
                 modifier = clickableModifier
                     .shadow(
-                        elevation = 20.dp,
+                        elevation = 22.dp,
                         shape = RoundedCornerShape(24.dp),
-                        ambientColor = accentColor.copy(alpha = 0.45f),
-                        spotColor = accentColor.copy(alpha = 0.55f),
+                        ambientColor = accentColor.copy(alpha = 0.38f),
+                        spotColor = accentColor.copy(alpha = 0.44f),
                     ),
                 shape = RoundedCornerShape(24.dp),
                 glassEffectStyle = GlassEffectStyle.CLEAR,
                 isInteractive = true,
                 tintColor = accentColor,
-                tintAlpha = 0.22f,
-                baseAlpha = 0.48f,
+                tintAlpha = 0.14f,
+                baseAlpha = 0.24f,
                 elevated = true,
-                borderAlpha = 0.40f,
+                borderAlpha = 0.16f,
                 enableBlur = enableBlur,
             ) {
                 innerContent()
@@ -822,10 +821,10 @@ fun AurenMiniPlayerBar(
                 shape = CircleShape,
                 glassEffectStyle = GlassEffectStyle.CLEAR,
                 isInteractive = true,
-                tintAlpha = 0.12f,
-                baseAlpha = 0.46f,
+                tintAlpha = 0.06f,
+                baseAlpha = 0.22f,
                 elevated = true,
-                borderAlpha = 0.34f,
+                borderAlpha = 0.14f,
                 enableBlur = enableBlur,
             ) {
                 innerContent()
