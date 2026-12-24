@@ -632,15 +632,7 @@ fun AurenMiniPlayerBar(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Box(
-                    modifier = Modifier
-                        .size(artworkSize)
-                        .then(
-                            if (style == MiniPlayerStyle.FLOATING) {
-                                Modifier.border(1.dp, accentColor.copy(alpha = 0.42f), RoundedCornerShape(artworkRadius))
-                            } else {
-                                Modifier
-                            }
-                        ),
+                    modifier = Modifier.size(artworkSize),
                 ) {
                     AurenArtwork(
                         url = artworkUrl,
@@ -733,7 +725,7 @@ fun AurenMiniPlayerBar(
                         accentColor = accentColor,
                         modifier = Modifier
                             .align(Alignment.BottomStart)
-                            .padding(horizontal = 14.dp),
+                            .padding(horizontal = 26.dp),
                     )
                 }
                 MiniPlayerStyle.FLOATING -> {
@@ -743,7 +735,7 @@ fun AurenMiniPlayerBar(
                         accentColor = accentColor,
                         modifier = Modifier
                             .align(Alignment.BottomStart)
-                            .padding(horizontal = 18.dp),
+                            .padding(horizontal = 24.dp),
                     )
                 }
                 MiniPlayerStyle.ROUNDED -> Unit // Centered inline under title/artist so pill stays crisp
@@ -781,13 +773,13 @@ fun AurenMiniPlayerBar(
         MiniPlayerStyle.MODERN -> {
             GlassView(
                 modifier = clickableModifier,
-                shape = RoundedCornerShape(22.dp),
-                glassEffectStyle = GlassEffectStyle.REGULAR,
+                shape = RoundedCornerShape(32.dp),
+                glassEffectStyle = GlassEffectStyle.CLEAR,
                 isInteractive = true,
-                tintAlpha = 0.10f,
-                baseAlpha = 0.34f,
+                tintAlpha = 0.04f,
+                baseAlpha = 0.20f,
                 elevated = true,
-                borderAlpha = 0.14f,
+                borderAlpha = 0.12f,
                 enableBlur = enableBlur,
             ) {
                 innerContent()
@@ -795,21 +787,15 @@ fun AurenMiniPlayerBar(
         }
         MiniPlayerStyle.FLOATING -> {
             GlassView(
-                modifier = clickableModifier
-                    .shadow(
-                        elevation = 22.dp,
-                        shape = RoundedCornerShape(24.dp),
-                        ambientColor = accentColor.copy(alpha = 0.38f),
-                        spotColor = accentColor.copy(alpha = 0.44f),
-                    ),
-                shape = RoundedCornerShape(24.dp),
+                modifier = clickableModifier,
+                shape = RoundedCornerShape(30.dp),
                 glassEffectStyle = GlassEffectStyle.CLEAR,
                 isInteractive = true,
                 tintColor = accentColor,
-                tintAlpha = 0.14f,
-                baseAlpha = 0.24f,
+                tintAlpha = 0.08f,
+                baseAlpha = 0.20f,
                 elevated = true,
-                borderAlpha = 0.16f,
+                borderAlpha = 0.12f,
                 enableBlur = enableBlur,
             ) {
                 innerContent()
@@ -821,10 +807,10 @@ fun AurenMiniPlayerBar(
                 shape = CircleShape,
                 glassEffectStyle = GlassEffectStyle.CLEAR,
                 isInteractive = true,
-                tintAlpha = 0.06f,
-                baseAlpha = 0.22f,
+                tintAlpha = 0.04f,
+                baseAlpha = 0.20f,
                 elevated = true,
-                borderAlpha = 0.14f,
+                borderAlpha = 0.12f,
                 enableBlur = enableBlur,
             ) {
                 innerContent()
