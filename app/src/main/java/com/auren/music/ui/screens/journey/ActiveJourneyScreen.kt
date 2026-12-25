@@ -66,8 +66,15 @@ import com.auren.music.domain.model.JourneyGeoMath
 import com.auren.music.domain.model.JourneyStatus
 import com.auren.music.journey.ActiveJourneySnapshot
 import com.auren.music.playback.PlayerUiState
+import androidx.compose.runtime.CompositionLocalProvider
 import com.auren.music.ui.components.AurenArtwork
+import com.auren.music.ui.components.GlassEffectStyle
+import com.auren.music.ui.components.GlassView
+import com.auren.music.ui.components.LiquidGlassSurface
+import com.auren.music.ui.components.LocalLiquidGlassBackdrop
 import com.auren.music.ui.components.OsmDarkMapView
+import com.auren.music.ui.components.liquidGlassBackdropSource
+import com.auren.music.ui.components.rememberLiquidGlassBackdropState
 import com.auren.music.ui.theme.AurenEditorialType
 import com.auren.music.ui.theme.AurenTextPrimary
 import com.auren.music.ui.theme.AurenTextSecondary
@@ -104,238 +111,303 @@ fun ActiveJourneyScreen(
     val isPaused = trackingState.status == JourneyStatus.PAUSED
     val dest = trackingState.destination
 
+    val activeBackdrop = rememberLiquidGlassBackdropState()
+
     Box(
         modifier = modifier
             .fillMaxSize()
             .background(JourneyObsidianBg),
     ) {
-        OsmDarkMapView(
-            currentLocation = trackingState.currentLocation,
-            destination = dest?.let { GeoPointData(it.lat, it.lon) },
-            destinationTitle = dest?.name,
-            routes = listOfNotNull(trackingState.route),
-            selectedRouteIndex = 0,
-            traveledPoints = trackingState.traveledPoints.map { GeoPointData(it.lat, it.lon) },
-            recenterToken = recenterToken,
-            fitBoundsAutomatically = false,
-            interactive = true,
-            modifier = Modifier.fillMaxSize(),
-        )
+        // Isolated live map backdrop source (non-recursive sibling for Liquid Glass overlays)
+        CompositionLocalProvider(LocalLiquidGlassBackdrop provides null) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .liquidGlassBackdropSource(activeBackdrop),
+            ) {
+                OsmDarkMapView(
+                    currentLocation = trackingState.currentLocation,
+                    destination = dest?.let { GeoPointData(it.lat, it.lon) },
+                    destinationTitle = dest?.name,
+                    routes = listOfNotNull(trackingState.route),
+                    selectedRouteIndex = 0,
+                    traveledPoints = trackingState.traveledPoints.map { GeoPointData(it.lat, it.lon) },
+                    recenterToken = recenterToken,
+                    fitBoundsAutomatically = false,
+                    interactive = true,
+                    modifier = Modifier.fillMaxSize(),
+                )
+            }
+        }
 
-        // Minimal top navigation telemetry bar
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .align(Alignment.TopCenter)
-                .windowInsetsPadding(WindowInsets.statusBars)
-                .padding(horizontal = 16.dp, vertical = 10.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            Row(
+        // All floating controls & mini-player sample real live map pixels through Liquid Glass
+        CompositionLocalProvider(LocalLiquidGlassBackdrop provides activeBackdrop) {
+            // Minimal top navigation telemetry bar
+            Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clip(RoundedCornerShape(22.dp))
-                    .background(JourneyObsidianBg.copy(alpha = 0.88f))
-                    .border(0.75.dp, Color.White.copy(alpha = 0.14f), RoundedCornerShape(22.dp))
-                    .padding(start = 6.dp, end = 16.dp, top = 8.dp, bottom = 8.dp),
-                verticalAlignment = Alignment.CenterVertically,
+                    .align(Alignment.TopCenter)
+                    .windowInsetsPadding(WindowInsets.statusBars)
+                    .padding(horizontal = 16.dp, vertical = 10.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                IconButton(
-                    onClick = onMinimizeToHome,
-                    modifier = Modifier.testTag("active_journey_back"),
+                GlassView(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(24.dp),
+                    glassEffectStyle = GlassEffectStyle.CLEAR,
+                    isInteractive = true,
+                    tintAlpha = 0.04f,
+                    baseAlpha = 0.20f,
+                    elevated = true,
+                    borderAlpha = 0.12f,
+                    darkScrimAlpha = 0.44f,
                 ) {
-                    Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = stringResource(R.string.cd_back), tint = AurenTextPrimary)
-                }
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = if (isPaused) "Paused · ${dest?.name ?: "Journey"}" else (dest?.name ?: "Active Journey"),
-                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
-                        color = AurenTextPrimary,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                    if (!trackingState.nextStepInstruction.isNullOrBlank()) {
-                        Text(
-                            text = trackingState.nextStepInstruction,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = AurenTextSecondary,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                    }
-                }
-                Spacer(Modifier.width(10.dp))
-                Column(horizontalAlignment = Alignment.End) {
-                    Text(
-                        text = JourneyGeoMath.formatDurationSeconds(trackingState.etaSeconds),
-                        style = AurenEditorialType.tabularMeta.copy(fontSize = 15.sp, fontWeight = FontWeight.Bold),
-                        color = if (isPaused) Color(0xFFD9A664) else AurenTextPrimary,
-                    )
-                    Text(
-                        text = JourneyGeoMath.formatDistance(trackingState.remainingDistanceMeters),
-                        style = AurenEditorialType.tabularMeta.copy(fontSize = 11.5.sp),
-                        color = AurenTextSecondary,
-                    )
-                }
-            }
-
-            if (trackingState.gpsWarning != null) {
-                Text(
-                    text = trackingState.gpsWarning,
-                    style = MaterialTheme.typography.labelMedium,
-                    color = Color(0xFFD9A664),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(12.dp))
-                        .background(JourneyObsidianBg.copy(alpha = 0.90f))
-                        .padding(horizontal = 14.dp, vertical = 8.dp),
-                )
-            }
-        }
-
-        // Right-edge minimal driver-safe controls
-        Column(
-            modifier = Modifier
-                .align(Alignment.BottomEnd)
-                .windowInsetsPadding(WindowInsets.navigationBars)
-                .padding(end = 16.dp, bottom = if (playerExpanded) 186.dp else 96.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
-        ) {
-            IconButton(
-                onClick = { recenterToken++ },
-                modifier = Modifier
-                    .clip(CircleShape)
-                    .background(JourneyObsidianBg.copy(alpha = 0.88f))
-                    .border(0.75.dp, Color.White.copy(alpha = 0.14f), CircleShape)
-                    .testTag("active_journey_recenter"),
-            ) {
-                Icon(Icons.Filled.MyLocation, contentDescription = stringResource(R.string.cd_recenter_map), tint = AurenTextPrimary)
-            }
-            IconButton(
-                onClick = onPauseOrResume,
-                modifier = Modifier
-                    .clip(CircleShape)
-                    .background(JourneyObsidianBg.copy(alpha = 0.88f))
-                    .border(0.75.dp, Color.White.copy(alpha = 0.14f), CircleShape)
-                    .testTag("active_journey_pause_resume"),
-            ) {
-                Icon(
-                    imageVector = if (isPaused) Icons.Filled.PlayArrow else Icons.Filled.Pause,
-                    contentDescription = stringResource(if (isPaused) R.string.cd_resume_journey else R.string.cd_pause_journey),
-                    tint = if (isPaused) Color(0xFFD9A664) else AurenTextPrimary,
-                )
-            }
-            IconButton(
-                onClick = { showEndConfirm = true },
-                modifier = Modifier
-                    .clip(CircleShape)
-                    .background(JourneyCrimson.copy(alpha = 0.90f))
-                    .testTag("active_journey_end"),
-            ) {
-                Icon(Icons.Filled.Stop, contentDescription = stringResource(R.string.cd_end_journey), tint = AurenTextPrimary)
-            }
-        }
-
-        // Floating smoked obsidian music bar anchored bottom
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .align(Alignment.BottomCenter)
-                .windowInsetsPadding(WindowInsets.navigationBars)
-                .padding(horizontal = 14.dp, vertical = 12.dp)
-                .clip(RoundedCornerShape(24.dp))
-                .background(JourneyObsidianBg.copy(alpha = 0.90f))
-                .border(0.75.dp, Color.White.copy(alpha = 0.14f), RoundedCornerShape(24.dp))
-                .padding(horizontal = 14.dp, vertical = 10.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            val track = playerState.currentTrack
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Row(
-                    modifier = Modifier
-                        .weight(1f)
-                        .clickable { if (track != null) onOpenFullPlayer() },
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    AurenArtwork(
-                        url = track?.artworkUrl ?: track?.localUri,
-                        contentDescription = track?.title ?: "Artwork",
-                        cornerRadius = 10.dp,
-                        modifier = Modifier.size(46.dp),
-                    )
-                    Spacer(Modifier.width(12.dp))
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = track?.title ?: "No track playing",
-                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
-                            color = AurenTextPrimary,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                        Text(
-                            text = track?.artist ?: "Tap to choose music in AUREN",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = AurenTextSecondary,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                    }
-                }
-                IconButton(onClick = { playerExpanded = !playerExpanded }) {
-                    Icon(
-                        imageVector = if (playerExpanded) Icons.Filled.ExpandMore else Icons.Filled.ExpandLess,
-                        contentDescription = if (playerExpanded) "Minimize player panel" else "Expand player panel",
-                        tint = AurenTextSecondary,
-                    )
-                }
-            }
-
-            AnimatedVisibility(visible = playerExpanded) {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    LinearProgressIndicator(
-                        progress = { progress },
-                        color = JourneyCrimson,
-                        trackColor = Color.White.copy(alpha = 0.16f),
+                    Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .height(3.dp)
-                            .clip(CircleShape),
-                    )
+                            .padding(start = 6.dp, end = 16.dp, top = 8.dp, bottom = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        IconButton(
+                            onClick = onMinimizeToHome,
+                            modifier = Modifier.testTag("active_journey_back"),
+                        ) {
+                            Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = stringResource(R.string.cd_back), tint = AurenTextPrimary)
+                        }
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = if (isPaused) "Paused · ${dest?.name ?: "Journey"}" else (dest?.name ?: "Active Journey"),
+                                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
+                                color = AurenTextPrimary,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            if (!trackingState.nextStepInstruction.isNullOrBlank()) {
+                                Text(
+                                    text = trackingState.nextStepInstruction,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = AurenTextSecondary,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                        }
+                        Spacer(Modifier.width(10.dp))
+                        Column(horizontalAlignment = Alignment.End) {
+                            Text(
+                                text = JourneyGeoMath.formatDurationSeconds(trackingState.etaSeconds),
+                                style = AurenEditorialType.tabularMeta.copy(fontSize = 15.sp, fontWeight = FontWeight.Bold),
+                                color = if (isPaused) Color(0xFFD9A664) else AurenTextPrimary,
+                            )
+                            Text(
+                                text = JourneyGeoMath.formatDistance(trackingState.remainingDistanceMeters),
+                                style = AurenEditorialType.tabularMeta.copy(fontSize = 11.5.sp),
+                                color = AurenTextSecondary,
+                            )
+                        }
+                    }
+                }
+
+                if (trackingState.gpsWarning != null) {
+                    LiquidGlassSurface(
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(14.dp),
+                        style = GlassEffectStyle.REGULAR,
+                        tintColor = Color(0xFFD9A664),
+                        tintAlpha = 0.10f,
+                        baseAlpha = 0.24f,
+                        elevated = true,
+                        borderAlpha = 0.16f,
+                        darkScrimAlpha = 0.44f,
+                    ) {
+                        Text(
+                            text = trackingState.gpsWarning,
+                            style = MaterialTheme.typography.labelMedium,
+                            color = Color(0xFFD9A664),
+                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
+                        )
+                    }
+                }
+            }
+
+            // Right-edge minimal driver-safe Liquid Glass controls
+            Column(
+                modifier = Modifier
+                    .align(Alignment.BottomEnd)
+                    .windowInsetsPadding(WindowInsets.navigationBars)
+                    .padding(end = 16.dp, bottom = if (playerExpanded) 186.dp else 96.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                GlassView(
+                    shape = CircleShape,
+                    glassEffectStyle = GlassEffectStyle.CLEAR,
+                    isInteractive = true,
+                    tintAlpha = 0.04f,
+                    baseAlpha = 0.20f,
+                    elevated = true,
+                    borderAlpha = 0.12f,
+                    darkScrimAlpha = 0.42f,
+                ) {
+                    IconButton(
+                        onClick = { recenterToken++ },
+                        modifier = Modifier.testTag("active_journey_recenter"),
+                    ) {
+                        Icon(Icons.Filled.MyLocation, contentDescription = stringResource(R.string.cd_recenter_map), tint = AurenTextPrimary)
+                    }
+                }
+                GlassView(
+                    shape = CircleShape,
+                    glassEffectStyle = GlassEffectStyle.CLEAR,
+                    isInteractive = true,
+                    tintAlpha = 0.04f,
+                    baseAlpha = 0.20f,
+                    elevated = true,
+                    borderAlpha = 0.12f,
+                    darkScrimAlpha = 0.42f,
+                ) {
+                    IconButton(
+                        onClick = onPauseOrResume,
+                        modifier = Modifier.testTag("active_journey_pause_resume"),
+                    ) {
+                        Icon(
+                            imageVector = if (isPaused) Icons.Filled.PlayArrow else Icons.Filled.Pause,
+                            contentDescription = stringResource(if (isPaused) R.string.cd_resume_journey else R.string.cd_pause_journey),
+                            tint = if (isPaused) Color(0xFFD9A664) else AurenTextPrimary,
+                        )
+                    }
+                }
+                GlassView(
+                    shape = CircleShape,
+                    glassEffectStyle = GlassEffectStyle.CLEAR,
+                    isInteractive = true,
+                    tintColor = JourneyCrimson,
+                    tintAlpha = 0.36f,
+                    baseAlpha = 0.30f,
+                    elevated = true,
+                    borderAlpha = 0.20f,
+                    darkScrimAlpha = 0.28f,
+                ) {
+                    IconButton(
+                        onClick = { showEndConfirm = true },
+                        modifier = Modifier.testTag("active_journey_end"),
+                    ) {
+                        Icon(Icons.Filled.Stop, contentDescription = stringResource(R.string.cd_end_journey), tint = AurenTextPrimary)
+                    }
+                }
+            }
+
+            // Floating crystal-clear smoked Liquid Glass mini-player (matches main app Mini-Player)
+            GlassView(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .align(Alignment.BottomCenter)
+                    .windowInsetsPadding(WindowInsets.navigationBars)
+                    .padding(horizontal = 14.dp, vertical = 12.dp)
+                    .testTag("active_journey_mini_player"),
+                shape = RoundedCornerShape(28.dp),
+                glassEffectStyle = GlassEffectStyle.CLEAR,
+                isInteractive = true,
+                tintAlpha = 0.04f,
+                baseAlpha = 0.20f,
+                elevated = true,
+                borderAlpha = 0.12f,
+                darkScrimAlpha = 0.44f,
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 14.dp, vertical = 10.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    val track = playerState.currentTrack
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween,
                     ) {
-                        Text(
-                            text = "${trackingState.tracksPlayedCount} played",
-                            style = AurenEditorialType.tabularMeta.copy(fontSize = 11.sp),
-                            color = AurenTextSecondary,
-                        )
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            IconButton(onClick = onPreviousTrack) {
-                                Icon(Icons.Filled.SkipPrevious, contentDescription = stringResource(R.string.cd_previous), tint = AurenTextPrimary)
-                            }
-                            IconButton(
-                                onClick = onTogglePlayPause,
-                                modifier = Modifier
-                                    .clip(CircleShape)
-                                    .background(AurenTextPrimary),
-                            ) {
-                                Icon(
-                                    imageVector = if (playerState.isPlaying) Icons.Filled.Pause else Icons.Filled.PlayArrow,
-                                    contentDescription = stringResource(if (playerState.isPlaying) R.string.cd_pause else R.string.cd_play),
-                                    tint = JourneyObsidianBg,
+                        Row(
+                            modifier = Modifier
+                                .weight(1f)
+                                .clickable { if (track != null) onOpenFullPlayer() },
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            AurenArtwork(
+                                url = track?.artworkUrl ?: track?.localUri,
+                                contentDescription = track?.title ?: "Artwork",
+                                cornerRadius = 10.dp,
+                                modifier = Modifier.size(46.dp),
+                            )
+                            Spacer(Modifier.width(12.dp))
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = track?.title ?: "No track playing",
+                                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                                    color = AurenTextPrimary,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                                Text(
+                                    text = track?.artist ?: "Tap to choose music in AUREN",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = AurenTextSecondary,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
                                 )
                             }
-                            IconButton(onClick = onNextTrack) {
-                                Icon(Icons.Filled.SkipNext, contentDescription = stringResource(R.string.cd_next), tint = AurenTextPrimary)
-                            }
                         }
-                        IconButton(onClick = onOpenQueue) {
-                            Icon(Icons.AutoMirrored.Filled.QueueMusic, contentDescription = stringResource(R.string.cd_queue), tint = AurenTextSecondary)
+                        IconButton(onClick = { playerExpanded = !playerExpanded }) {
+                            Icon(
+                                imageVector = if (playerExpanded) Icons.Filled.ExpandMore else Icons.Filled.ExpandLess,
+                                contentDescription = if (playerExpanded) "Minimize player panel" else "Expand player panel",
+                                tint = AurenTextSecondary,
+                            )
+                        }
+                    }
+
+                    AnimatedVisibility(visible = playerExpanded) {
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            LinearProgressIndicator(
+                                progress = { progress },
+                                color = JourneyCrimson,
+                                trackColor = Color.White.copy(alpha = 0.16f),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(3.dp)
+                                    .clip(CircleShape),
+                            )
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                            ) {
+                                Text(
+                                    text = "${trackingState.tracksPlayedCount} played",
+                                    style = AurenEditorialType.tabularMeta.copy(fontSize = 11.sp),
+                                    color = AurenTextSecondary,
+                                )
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    IconButton(onClick = onPreviousTrack) {
+                                        Icon(Icons.Filled.SkipPrevious, contentDescription = stringResource(R.string.cd_previous), tint = AurenTextPrimary)
+                                    }
+                                    IconButton(
+                                        onClick = onTogglePlayPause,
+                                        modifier = Modifier
+                                            .clip(CircleShape)
+                                            .background(AurenTextPrimary),
+                                    ) {
+                                        Icon(
+                                            imageVector = if (playerState.isPlaying) Icons.Filled.Pause else Icons.Filled.PlayArrow,
+                                            contentDescription = stringResource(if (playerState.isPlaying) R.string.cd_pause else R.string.cd_play),
+                                            tint = JourneyObsidianBg,
+                                        )
+                                    }
+                                    IconButton(onClick = onNextTrack) {
+                                        Icon(Icons.Filled.SkipNext, contentDescription = stringResource(R.string.cd_next), tint = AurenTextPrimary)
+                                    }
+                                }
+                                IconButton(onClick = onOpenQueue) {
+                                    Icon(Icons.AutoMirrored.Filled.QueueMusic, contentDescription = stringResource(R.string.cd_queue), tint = AurenTextSecondary)
+                                }
+                            }
                         }
                     }
                 }

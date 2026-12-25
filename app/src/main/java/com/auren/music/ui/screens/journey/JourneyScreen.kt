@@ -95,9 +95,16 @@ import com.auren.music.domain.model.SoundtrackMode
 import com.auren.music.domain.model.SoundtrackPreview
 import com.auren.music.journey.ActiveJourneySnapshot
 import com.auren.music.playback.PlayerUiState
+import androidx.compose.runtime.CompositionLocalProvider
 import com.auren.music.ui.components.AurenArtwork
 import com.auren.music.ui.components.GlassControlPill
+import com.auren.music.ui.components.GlassEffectStyle
+import com.auren.music.ui.components.GlassView
+import com.auren.music.ui.components.LiquidGlassSurface
+import com.auren.music.ui.components.LocalLiquidGlassBackdrop
 import com.auren.music.ui.components.OsmDarkMapView
+import com.auren.music.ui.components.liquidGlassBackdropSource
+import com.auren.music.ui.components.rememberLiquidGlassBackdropState
 import com.auren.music.ui.theme.AurenEditorialType
 import com.auren.music.ui.theme.AurenTextMuted
 import com.auren.music.ui.theme.AurenTextPrimary
@@ -193,25 +200,36 @@ fun JourneyScreen(
         }
     }
 
+    val journeyBackdrop = rememberLiquidGlassBackdropState()
+
     Box(
         modifier = modifier
             .fillMaxSize()
             .background(JourneyObsidianBg),
     ) {
-        // Full-bleed interactive dark OpenStreetMap
-        OsmDarkMapView(
-            currentLocation = uiState.currentLocation,
-            destination = uiState.selectedDestination?.let { GeoPointData(it.lat, it.lon) },
-            destinationTitle = uiState.selectedDestination?.name,
-            routes = uiState.routes,
-            selectedRouteIndex = uiState.selectedRouteIndex,
-            recenterToken = uiState.mapRecenterToken,
-            zoomDeltaToken = zoomDeltaToken,
-            interactive = true,
-            onMapLongPress = onMapLongPress,
-            onRouteTapped = onSelectRoute,
-            modifier = Modifier.fillMaxSize(),
-        )
+        // Isolated live map backdrop source (strictly non-recursive sibling for Liquid Glass overlays)
+        CompositionLocalProvider(LocalLiquidGlassBackdrop provides null) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .liquidGlassBackdropSource(journeyBackdrop),
+            ) {
+                // Full-bleed interactive dark OpenStreetMap
+                OsmDarkMapView(
+                    currentLocation = uiState.currentLocation,
+                    destination = uiState.selectedDestination?.let { GeoPointData(it.lat, it.lon) },
+                    destinationTitle = uiState.selectedDestination?.name,
+                    routes = uiState.routes,
+                    selectedRouteIndex = uiState.selectedRouteIndex,
+                    recenterToken = uiState.mapRecenterToken,
+                    zoomDeltaToken = zoomDeltaToken,
+                    interactive = true,
+                    onMapLongPress = onMapLongPress,
+                    onRouteTapped = onSelectRoute,
+                    modifier = Modifier.fillMaxSize(),
+                )
+            }
+        }
 
         // Subtle obsidian top vignette for crisp search legibility
         Box(
@@ -230,275 +248,361 @@ fun JourneyScreen(
                 ),
         )
 
-        // Top search bar & back button
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .align(Alignment.TopCenter)
-                .windowInsetsPadding(WindowInsets.statusBars)
-                .padding(horizontal = 16.dp, vertical = 10.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
+        // Floating Liquid Glass search bar, dropdown, notices & map controls sampling live map pixels
+        CompositionLocalProvider(LocalLiquidGlassBackdrop provides journeyBackdrop) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .align(Alignment.TopCenter)
+                    .windowInsetsPadding(WindowInsets.statusBars)
+                    .padding(horizontal = 16.dp, vertical = 10.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                IconButton(
-                    onClick = onBack,
-                    modifier = Modifier
-                        .clip(CircleShape)
-                        .background(JourneySecondaryBg.copy(alpha = 0.88f))
-                        .border(0.75.dp, Color.White.copy(alpha = 0.14f), CircleShape)
-                        .testTag("journey_back_button"),
-                ) {
-                    Icon(
-                        imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                        contentDescription = stringResource(R.string.cd_back),
-                        tint = AurenTextPrimary,
-                    )
-                }
-
-                // Destination search input
                 Row(
-                    modifier = Modifier
-                        .weight(1f)
-                        .heightIn(min = 48.dp)
-                        .clip(RoundedCornerShape(24.dp))
-                        .background(JourneySecondaryBg.copy(alpha = 0.92f))
-                        .border(0.75.dp, Color.White.copy(alpha = 0.14f), RoundedCornerShape(24.dp))
-                        .padding(start = 14.dp, end = 6.dp),
+                    modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
-                    Icon(
-                        imageVector = Icons.Filled.Search,
-                        contentDescription = null,
-                        tint = JourneyCrimson,
-                        modifier = Modifier.size(19.dp),
-                    )
-                    Spacer(Modifier.width(10.dp))
-                    Box(modifier = Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
-                        if (uiState.searchQuery.isEmpty()) {
-                            Text(
-                                text = "Where to? Search destination",
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = AurenTextSecondary,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
+                    GlassView(
+                        shape = CircleShape,
+                        glassEffectStyle = GlassEffectStyle.CLEAR,
+                        isInteractive = true,
+                        tintAlpha = 0.04f,
+                        baseAlpha = 0.20f,
+                        elevated = true,
+                        borderAlpha = 0.12f,
+                        darkScrimAlpha = 0.42f,
+                    ) {
+                        IconButton(
+                            onClick = onBack,
+                            modifier = Modifier.testTag("journey_back_button"),
+                        ) {
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                                contentDescription = stringResource(R.string.cd_back),
+                                tint = AurenTextPrimary,
                             )
                         }
-                        BasicTextField(
-                            value = uiState.searchQuery,
-                            onValueChange = onSearchQueryChange,
-                            singleLine = true,
-                            textStyle = MaterialTheme.typography.bodyMedium.copy(color = AurenTextPrimary),
-                            cursorBrush = SolidColor(JourneyCrimson),
-                            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                            keyboardActions = KeyboardActions(onSearch = { onSubmitSearch() }),
+                    }
+
+                    // Destination search input — matches SearchScreen's Liquid Glass capsule
+                    LiquidGlassSurface(
+                        modifier = Modifier
+                            .weight(1f)
+                            .heightIn(min = 52.dp),
+                        shape = RoundedCornerShape(26.dp),
+                        style = GlassEffectStyle.REGULAR,
+                        isInteractive = true,
+                        tintAlpha = 0.06f,
+                        baseAlpha = 0.28f,
+                        elevated = true,
+                        borderAlpha = 0.14f,
+                        darkScrimAlpha = 0.36f,
+                        contentAlignment = Alignment.CenterStart,
+                    ) {
+                        Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .testTag("journey_search_input"),
-                        )
-                    }
-                    when {
-                        uiState.isSearching -> {
-                            CircularProgressIndicator(
-                                strokeWidth = 2.dp,
-                                color = JourneyCrimson,
-                                modifier = Modifier
-                                    .padding(horizontal = 10.dp)
-                                    .size(18.dp),
+                                .padding(start = 15.dp, end = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Icon(
+                                imageVector = Icons.Filled.Search,
+                                contentDescription = null,
+                                tint = JourneyCrimson,
+                                modifier = Modifier.size(19.dp),
                             )
-                        }
-                        uiState.searchQuery.isNotEmpty() -> {
-                            IconButton(
-                                onClick = onClearSearch,
-                                modifier = Modifier.testTag("journey_clear_search"),
-                            ) {
-                                Icon(Icons.Filled.Close, contentDescription = "Clear search", tint = AurenTextSecondary, modifier = Modifier.size(18.dp))
-                            }
-                        }
-                    }
-                }
-            }
-
-            // Live search results dropdown
-            if (uiState.searchResults.isNotEmpty() || uiState.searchError != null) {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(18.dp))
-                        .background(JourneySecondaryBg.copy(alpha = 0.96f))
-                        .border(0.75.dp, Color.White.copy(alpha = 0.12f), RoundedCornerShape(18.dp)),
-                ) {
-                    if (uiState.searchError != null && uiState.searchResults.isEmpty()) {
-                        Text(
-                            text = uiState.searchError,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = AurenTextSecondary,
-                            modifier = Modifier.padding(16.dp),
-                        )
-                    } else {
-                        uiState.searchResults.take(6).forEachIndexed { idx, place ->
-                            if (idx > 0) {
-                                Box(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .padding(horizontal = 14.dp)
-                                        .height(0.6.dp)
-                                        .background(Color.White.copy(alpha = 0.08f)),
-                                )
-                            }
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .heightIn(min = 56.dp)
-                                    .clickable { onSelectDestination(place) }
-                                    .padding(horizontal = 14.dp, vertical = 10.dp)
-                                    .testTag("journey_search_result_$idx"),
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                Box(
-                                    modifier = Modifier
-                                        .size(34.dp)
-                                        .clip(CircleShape)
-                                        .background(JourneyCrimson.copy(alpha = 0.16f)),
-                                    contentAlignment = Alignment.Center,
-                                ) {
-                                    Icon(Icons.Filled.Place, null, tint = JourneyCrimson, modifier = Modifier.size(18.dp))
-                                }
-                                Spacer(Modifier.width(12.dp))
-                                Column(modifier = Modifier.weight(1f)) {
+                            Spacer(Modifier.width(10.dp))
+                            Box(modifier = Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
+                                if (uiState.searchQuery.isEmpty()) {
                                     Text(
-                                        text = place.name,
-                                        style = MaterialTheme.typography.titleSmall,
-                                        color = AurenTextPrimary,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                    )
-                                    Text(
-                                        text = place.subtitle,
-                                        style = MaterialTheme.typography.bodySmall,
+                                        text = "Where to? Search destination",
+                                        style = MaterialTheme.typography.bodyMedium,
                                         color = AurenTextSecondary,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis,
                                     )
                                 }
+                                BasicTextField(
+                                    value = uiState.searchQuery,
+                                    onValueChange = onSearchQueryChange,
+                                    singleLine = true,
+                                    textStyle = MaterialTheme.typography.bodyMedium.copy(color = AurenTextPrimary),
+                                    cursorBrush = SolidColor(JourneyCrimson),
+                                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                                    keyboardActions = KeyboardActions(onSearch = { onSubmitSearch() }),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(vertical = 12.dp)
+                                        .testTag("journey_search_input"),
+                                )
+                            }
+                            when {
+                                uiState.isSearching -> {
+                                    CircularProgressIndicator(
+                                        strokeWidth = 2.dp,
+                                        color = JourneyCrimson,
+                                        modifier = Modifier
+                                            .padding(horizontal = 10.dp)
+                                            .size(18.dp),
+                                    )
+                                }
+                                uiState.searchQuery.isNotEmpty() -> {
+                                    IconButton(
+                                        onClick = onClearSearch,
+                                        modifier = Modifier.testTag("journey_clear_search"),
+                                    ) {
+                                        Icon(
+                                            Icons.Filled.Close,
+                                            contentDescription = "Clear search",
+                                            tint = AurenTextSecondary,
+                                            modifier = Modifier.size(18.dp),
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // Live search results dropdown — smoked frosted Liquid Glass
+                if (uiState.searchResults.isNotEmpty() || uiState.searchError != null) {
+                    LiquidGlassSurface(
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(22.dp),
+                        style = GlassEffectStyle.REGULAR,
+                        isInteractive = false,
+                        tintAlpha = 0.06f,
+                        baseAlpha = 0.30f,
+                        elevated = true,
+                        borderAlpha = 0.14f,
+                        darkScrimAlpha = 0.48f,
+                    ) {
+                        Column(modifier = Modifier.fillMaxWidth()) {
+                            if (uiState.searchError != null && uiState.searchResults.isEmpty()) {
+                                Text(
+                                    text = uiState.searchError,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = AurenTextSecondary,
+                                    modifier = Modifier.padding(16.dp),
+                                )
+                            } else {
+                                uiState.searchResults.take(6).forEachIndexed { idx, place ->
+                                    if (idx > 0) {
+                                        Box(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .padding(horizontal = 14.dp)
+                                                .height(0.6.dp)
+                                                .background(Color.White.copy(alpha = 0.10f)),
+                                        )
+                                    }
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .heightIn(min = 56.dp)
+                                            .clickable { onSelectDestination(place) }
+                                            .padding(horizontal = 14.dp, vertical = 10.dp)
+                                            .testTag("journey_search_result_$idx"),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                    ) {
+                                        Box(
+                                            modifier = Modifier
+                                                .size(34.dp)
+                                                .clip(CircleShape)
+                                                .background(JourneyCrimson.copy(alpha = 0.22f)),
+                                            contentAlignment = Alignment.Center,
+                                        ) {
+                                            Icon(Icons.Filled.Place, null, tint = JourneyCrimson, modifier = Modifier.size(18.dp))
+                                        }
+                                        Spacer(Modifier.width(12.dp))
+                                        Column(modifier = Modifier.weight(1f)) {
+                                            Text(
+                                                text = place.name,
+                                                style = MaterialTheme.typography.titleSmall,
+                                                color = AurenTextPrimary,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                            )
+                                            Text(
+                                                text = place.subtitle,
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = AurenTextSecondary,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // Permission or GPS prompt pill — tinted Liquid Glass
+                if (!uiState.hasLocationPermission) {
+                    LiquidGlassSurface(
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(18.dp),
+                        style = GlassEffectStyle.REGULAR,
+                        tintColor = JourneyCrimson,
+                        tintAlpha = 0.14f,
+                        baseAlpha = 0.26f,
+                        elevated = true,
+                        borderAlpha = 0.18f,
+                        darkScrimAlpha = 0.44f,
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 14.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
+                            Icon(Icons.Filled.LocationOff, null, tint = JourneyCrimson, modifier = Modifier.size(18.dp))
+                            Text(
+                                text = "Allow location to center the map and track routes.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = AurenTextPrimary,
+                                modifier = Modifier.weight(1f),
+                            )
+                            TextButton(
+                                onClick = {
+                                    val perms = buildList {
+                                        add(Manifest.permission.ACCESS_FINE_LOCATION)
+                                        add(Manifest.permission.ACCESS_COARSE_LOCATION)
+                                        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.TIRAMISU) {
+                                            add(Manifest.permission.POST_NOTIFICATIONS)
+                                        }
+                                    }.toTypedArray()
+                                    permissionLauncher.launch(perms)
+                                },
+                                modifier = Modifier
+                                    .heightIn(min = 48.dp)
+                                    .testTag("journey_enable_location_btn"),
+                            ) {
+                                Text("Allow", color = JourneyCrimson, fontWeight = FontWeight.SemiBold)
+                            }
+                        }
+                    }
+                } else if (!uiState.isLocationEnabled) {
+                    LiquidGlassSurface(
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(18.dp),
+                        style = GlassEffectStyle.REGULAR,
+                        tintColor = Color(0xFFD9A664),
+                        tintAlpha = 0.12f,
+                        baseAlpha = 0.26f,
+                        elevated = true,
+                        borderAlpha = 0.18f,
+                        darkScrimAlpha = 0.44f,
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 14.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Icon(Icons.Filled.LocationOff, null, tint = Color(0xFFD9A664), modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(10.dp))
+                            Text(
+                                text = "Device GPS is turned off.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = AurenTextPrimary,
+                                modifier = Modifier.weight(1f),
+                            )
+                            TextButton(
+                                onClick = {
+                                    runCatching { context.startActivity(Intent(Settings.ACTION_LOCATION_SOURCE_SETTINGS)) }
+                                },
+                                modifier = Modifier.heightIn(min = 48.dp),
+                            ) {
+                                Text("Enable", color = Color(0xFFD9A664), fontWeight = FontWeight.SemiBold)
                             }
                         }
                     }
                 }
             }
 
-            // Permission or GPS prompt pill
-            if (!uiState.hasLocationPermission) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(16.dp))
-                        .background(JourneySurface.copy(alpha = 0.94f))
-                        .border(0.75.dp, JourneyCrimson.copy(alpha = 0.45f), RoundedCornerShape(16.dp))
-                        .padding(horizontal = 14.dp, vertical = 10.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+            // Right-edge Liquid Glass zoom & recenter controls
+            Column(
+                modifier = Modifier
+                    .align(Alignment.CenterEnd)
+                    .padding(end = 14.dp, bottom = 60.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                GlassView(
+                    shape = CircleShape,
+                    glassEffectStyle = GlassEffectStyle.CLEAR,
+                    isInteractive = true,
+                    tintAlpha = 0.04f,
+                    baseAlpha = 0.20f,
+                    elevated = true,
+                    borderAlpha = 0.12f,
+                    darkScrimAlpha = 0.42f,
                 ) {
-                    Icon(Icons.Filled.LocationOff, null, tint = JourneyCrimson, modifier = Modifier.size(18.dp))
-                    Text(
-                        text = "Allow location to center the map and track routes.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = AurenTextPrimary,
-                        modifier = Modifier.weight(1f),
-                    )
-                    TextButton(
+                    IconButton(
                         onClick = {
-                            val perms = buildList {
-                                add(Manifest.permission.ACCESS_FINE_LOCATION)
-                                add(Manifest.permission.ACCESS_COARSE_LOCATION)
-                                if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.TIRAMISU) {
-                                    add(Manifest.permission.POST_NOTIFICATIONS)
-                                }
-                            }.toTypedArray()
-                            permissionLauncher.launch(perms)
+                            zoomSeq++
+                            zoomDeltaToken = zoomSeq to 1.0
                         },
-                        modifier = Modifier
-                            .heightIn(min = 48.dp)
-                            .testTag("journey_enable_location_btn"),
+                        modifier = Modifier.testTag("journey_zoom_in"),
                     ) {
-                        Text("Allow", color = JourneyCrimson, fontWeight = FontWeight.SemiBold)
+                        Icon(
+                            Icons.Filled.Add,
+                            contentDescription = stringResource(R.string.cd_zoom_in),
+                            tint = AurenTextPrimary,
+                            modifier = Modifier.size(20.dp),
+                        )
                     }
                 }
-            } else if (!uiState.isLocationEnabled) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(16.dp))
-                        .background(JourneySurface.copy(alpha = 0.94f))
-                        .border(0.75.dp, Color(0xFFD9A664).copy(alpha = 0.45f), RoundedCornerShape(16.dp))
-                        .padding(horizontal = 14.dp, vertical = 10.dp),
-                    verticalAlignment = Alignment.CenterVertically,
+                GlassView(
+                    shape = CircleShape,
+                    glassEffectStyle = GlassEffectStyle.CLEAR,
+                    isInteractive = true,
+                    tintAlpha = 0.04f,
+                    baseAlpha = 0.20f,
+                    elevated = true,
+                    borderAlpha = 0.12f,
+                    darkScrimAlpha = 0.42f,
                 ) {
-                    Icon(Icons.Filled.LocationOff, null, tint = Color(0xFFD9A664), modifier = Modifier.size(18.dp))
-                    Spacer(Modifier.width(10.dp))
-                    Text(
-                        text = "Device GPS is turned off.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = AurenTextPrimary,
-                        modifier = Modifier.weight(1f),
-                    )
-                    TextButton(
+                    IconButton(
                         onClick = {
-                            runCatching { context.startActivity(Intent(Settings.ACTION_LOCATION_SOURCE_SETTINGS)) }
+                            zoomSeq++
+                            zoomDeltaToken = zoomSeq to -1.0
                         },
-                        modifier = Modifier.heightIn(min = 48.dp),
+                        modifier = Modifier.testTag("journey_zoom_out"),
                     ) {
-                        Text("Enable", color = Color(0xFFD9A664), fontWeight = FontWeight.SemiBold)
+                        Icon(
+                            Icons.Filled.Remove,
+                            contentDescription = stringResource(R.string.cd_zoom_out),
+                            tint = AurenTextPrimary,
+                            modifier = Modifier.size(20.dp),
+                        )
                     }
                 }
-            }
-        }
-
-        // Right-edge map zoom & recenter controls
-        Column(
-            modifier = Modifier
-                .align(Alignment.CenterEnd)
-                .padding(end = 14.dp, bottom = 60.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            IconButton(
-                onClick = {
-                    zoomSeq++
-                    zoomDeltaToken = zoomSeq to 1.0
-                },
-                modifier = Modifier
-                    .clip(CircleShape)
-                    .background(JourneySecondaryBg.copy(alpha = 0.90f))
-                    .border(0.75.dp, Color.White.copy(alpha = 0.14f), CircleShape)
-                    .testTag("journey_zoom_in"),
-            ) {
-                Icon(Icons.Filled.Add, contentDescription = stringResource(R.string.cd_zoom_in), tint = AurenTextPrimary, modifier = Modifier.size(20.dp))
-            }
-            IconButton(
-                onClick = {
-                    zoomSeq++
-                    zoomDeltaToken = zoomSeq to -1.0
-                },
-                modifier = Modifier
-                    .clip(CircleShape)
-                    .background(JourneySecondaryBg.copy(alpha = 0.90f))
-                    .border(0.75.dp, Color.White.copy(alpha = 0.14f), CircleShape)
-                    .testTag("journey_zoom_out"),
-            ) {
-                Icon(Icons.Filled.Remove, contentDescription = stringResource(R.string.cd_zoom_out), tint = AurenTextPrimary, modifier = Modifier.size(20.dp))
-            }
-            IconButton(
-                onClick = onRecenter,
-                modifier = Modifier
-                    .clip(CircleShape)
-                    .background(JourneySecondaryBg.copy(alpha = 0.90f))
-                    .border(0.75.dp, Color.White.copy(alpha = 0.14f), CircleShape)
-                    .testTag("journey_recenter"),
-            ) {
-                Icon(Icons.Filled.MyLocation, contentDescription = stringResource(R.string.cd_recenter_map), tint = JourneyCrimson, modifier = Modifier.size(20.dp))
+                GlassView(
+                    shape = CircleShape,
+                    glassEffectStyle = GlassEffectStyle.CLEAR,
+                    isInteractive = true,
+                    tintAlpha = 0.04f,
+                    baseAlpha = 0.20f,
+                    elevated = true,
+                    borderAlpha = 0.12f,
+                    darkScrimAlpha = 0.42f,
+                ) {
+                    IconButton(
+                        onClick = onRecenter,
+                        modifier = Modifier.testTag("journey_recenter"),
+                    ) {
+                        Icon(
+                            Icons.Filled.MyLocation,
+                            contentDescription = stringResource(R.string.cd_recenter_map),
+                            tint = JourneyCrimson,
+                            modifier = Modifier.size(20.dp),
+                        )
+                    }
+                }
             }
         }
 
