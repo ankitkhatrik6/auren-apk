@@ -456,7 +456,7 @@ fun FloatingBottomChrome(
             )
         }
 
-        // Exact 4-Tab Floating Apple iOS 26 Crystal-Clear Liquid Glass Navigation Dock
+        // Exact 4-Tab Floating Apple iOS 26 Crystal-Clear Smoked Liquid Glass Navigation Dock
         GlassView(
             modifier = Modifier
                 .fillMaxWidth()
@@ -469,6 +469,7 @@ fun FloatingBottomChrome(
             baseAlpha = 0.20f,
             elevated = true,
             borderAlpha = 0.12f,
+            darkScrimAlpha = 0.44f,
         ) {
             val destinations = TopDestination.entries
             val selectedIndex = destinations.indexOf(selectedDestination).coerceAtLeast(0)
@@ -780,6 +781,7 @@ fun AurenMiniPlayerBar(
                 baseAlpha = 0.20f,
                 elevated = true,
                 borderAlpha = 0.12f,
+                darkScrimAlpha = 0.44f,
                 enableBlur = enableBlur,
             ) {
                 innerContent()
@@ -796,6 +798,7 @@ fun AurenMiniPlayerBar(
                 baseAlpha = 0.20f,
                 elevated = true,
                 borderAlpha = 0.12f,
+                darkScrimAlpha = 0.44f,
                 enableBlur = enableBlur,
             ) {
                 innerContent()
@@ -811,6 +814,7 @@ fun AurenMiniPlayerBar(
                 baseAlpha = 0.20f,
                 elevated = true,
                 borderAlpha = 0.12f,
+                darkScrimAlpha = 0.44f,
                 enableBlur = enableBlur,
             ) {
                 innerContent()

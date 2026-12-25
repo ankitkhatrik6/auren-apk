@@ -147,6 +147,10 @@ fun SettingsScreen(
     onClearHistory: () -> Unit,
     onExportBackup: () -> Unit,
     onImportBackup: () -> Unit,
+    onSetJourneyMemoriesEnabled: (Boolean) -> Unit = {},
+    onSetJourneyArrivalPromptEnabled: (Boolean) -> Unit = {},
+    onClearJourneyTrails: () -> Unit = {},
+    onClearAllJourneys: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     var activeCategory by remember { mutableStateOf(SettingsCategory.HUB) }
@@ -667,6 +671,12 @@ fun SettingsScreen(
                                 SettingsCategory.STORAGE -> StorageSettingsContent(
                                     stats = storageStats,
                                     accent = accent,
+                                    journeyMemoriesEnabled = settings.journeyMemoriesEnabled,
+                                    journeyArrivalPromptEnabled = settings.journeyArrivalPromptEnabled,
+                                    onSetJourneyMemoriesEnabled = onSetJourneyMemoriesEnabled,
+                                    onSetJourneyArrivalPromptEnabled = onSetJourneyArrivalPromptEnabled,
+                                    onClearJourneyTrails = onClearJourneyTrails,
+                                    onClearAllJourneys = onClearAllJourneys,
                                     onRequestConfirm = { confirmRequest = it },
                                     onClearImageCache = onClearImageCache,
                                     onClearHomeFeedCache = onClearHomeFeedCache,

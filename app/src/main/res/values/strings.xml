@@ -27,4 +27,18 @@
     <string name="home_subtitle">Pick up where you left off</string>
     <string name="playback_channel_name">AUREN Playback</string>
     <string name="playback_channel_description">Media playback controls and status</string>
+    <string name="journey_label">Journey</string>
+    <string name="journey_channel_name">Auren Journey</string>
+    <string name="journey_channel_description">Active route tracking, ETA, and arrival alerts</string>
+    <string name="journey_memories_tab">Journey Memories</string>
+    <string name="listening_history_tab">Listening History</string>
+    <string name="cd_open_journey">Open Auren Journey</string>
+    <string name="cd_recenter_map">Recenter map on current location</string>
+    <string name="cd_zoom_in">Zoom in</string>
+    <string name="cd_zoom_out">Zoom out</string>
+    <string name="cd_save_destination">Save destination</string>
+    <string name="cd_pause_journey">Pause journey tracking</string>
+    <string name="cd_resume_journey">Resume journey tracking</string>
+    <string name="cd_end_journey">End journey</string>
+    <string name="cd_delete_journey">Delete journey</string>
 </resources>

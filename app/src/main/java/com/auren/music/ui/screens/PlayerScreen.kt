@@ -216,10 +216,10 @@ fun PlayerScreen(
 
     val ambientBrush = Brush.verticalGradient(
         colors = listOf(
-            glowColor.copy(alpha = 0.42f),
-            compColor.copy(alpha = 0.24f),
-            glowColor.copy(alpha = 0.22f),
-            compColor.copy(alpha = 0.30f),
+            glowColor.copy(alpha = 0.36f),
+            compColor.copy(alpha = 0.14f),
+            Color(0xFF0A0A0D),
+            Color(0xFF060607),
         )
     )
 
@@ -247,32 +247,14 @@ fun PlayerScreen(
             }
             .testTag("full_player_screen"),
     ) {
-        // Dedicated live ambient artwork + gradient backdrop captured cleanly for floating Player Liquid Glass controls
+        // Solid deep black obsidian backdrop with restrained top ambient gradient
         Box(
             modifier = Modifier
                 .fillMaxSize()
                 .liquidGlassBackdropSource(playerBackdrop)
-                .background(Color(0xFF060607)),
-        ) {
-            AurenArtwork(
-                url = track.artworkUrl,
-                contentDescription = null,
-                cornerRadius = 0.dp,
-                targetSizePx = 220,
-                modifier = Modifier
-                    .fillMaxSize()
-                    .graphicsLayer {
-                        alpha = 0.62f
-                        scaleX = 1.24f
-                        scaleY = 1.24f
-                    },
-            )
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .background(ambientBrush),
-            )
-        }
+                .background(Color(0xFF060607))
+                .background(ambientBrush),
+        )
 
         androidx.compose.runtime.CompositionLocalProvider(
             LocalLiquidGlassBackdrop provides playerBackdrop,

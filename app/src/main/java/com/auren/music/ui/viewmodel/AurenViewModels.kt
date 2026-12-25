@@ -647,6 +647,7 @@ data class SettingsStorageStats(
     val lyricsCount: Int = 0,
     val palettesCount: Int = 0,
     val historyCount: Int = 0,
+    val journeyCount: Int = 0,
 ) {
     val totalDiskCacheBytes: Long
         get() = imageCacheBytes + localArtworkBytes + homeFeedCacheBytes
@@ -684,6 +685,7 @@ class SettingsViewModel(private val container: AurenAppContainer) : ViewModel() 
         val lyricsCount = runCatching { container.database.lyricsAndPaletteDao().countLyrics() }.getOrDefault(0)
         val palettesCount = runCatching { container.database.lyricsAndPaletteDao().countPalettes() }.getOrDefault(0)
         val historyCount = runCatching { container.database.libraryDao().countHistory() }.getOrDefault(0)
+        val journeyCount = runCatching { container.journeyStoreRepository.countJourneys() }.getOrDefault(0)
         _storageStats.value = SettingsStorageStats(
             isLoading = false,
             imageCacheBytes = imageBytes,
@@ -692,6 +694,7 @@ class SettingsViewModel(private val container: AurenAppContainer) : ViewModel() 
             lyricsCount = lyricsCount,
             palettesCount = palettesCount,
             historyCount = historyCount,
+            journeyCount = journeyCount,
         )
     }
 
@@ -803,6 +806,26 @@ class SettingsViewModel(private val container: AurenAppContainer) : ViewModel() 
         refreshStorageStats()
     }
 
+    fun setJourneyMemoriesEnabled(enabled: Boolean) = viewModelScope.launch {
+        container.settingsStore.setJourneyMemoriesEnabled(enabled)
+    }
+
+    fun setJourneyArrivalPromptEnabled(enabled: Boolean) = viewModelScope.launch {
+        container.settingsStore.setJourneyArrivalPromptEnabled(enabled)
+    }
+
+    fun clearJourneyLocationTrails() = viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) {
+        container.journeyStoreRepository.clearLocationTrailsOnly()
+        _statusMessage.value = "Saved journey location trails cleared"
+        refreshStorageStats()
+    }
+
+    fun clearAllJourneys() = viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) {
+        container.journeyStoreRepository.clearAllJourneys()
+        _statusMessage.value = "All journey memories deleted"
+        refreshStorageStats()
+    }
+
     suspend fun exportBackupJson(): String = container.backupManager.exportBackupJson()
 
     fun importBackupJson(json: String) = viewModelScope.launch {
@@ -825,6 +848,8 @@ class AurenViewModelFactory(
         modelClass.isAssignableFrom(LibraryViewModel::class.java) -> LibraryViewModel(container) as T
         modelClass.isAssignableFrom(DetailViewModel::class.java) -> DetailViewModel(container) as T
         modelClass.isAssignableFrom(SettingsViewModel::class.java) -> SettingsViewModel(container) as T
+        modelClass.isAssignableFrom(JourneyViewModel::class.java) -> JourneyViewModel(container) as T
+        modelClass.isAssignableFrom(MemoriesViewModel::class.java) -> MemoriesViewModel(container) as T
         else -> error("Unknown ViewModel class: ${modelClass.name}")
     }
 }

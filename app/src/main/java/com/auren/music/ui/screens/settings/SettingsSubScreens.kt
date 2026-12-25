@@ -641,6 +641,12 @@ fun LibrarySettingsContent(
 fun StorageSettingsContent(
     stats: SettingsStorageStats,
     accent: Color,
+    journeyMemoriesEnabled: Boolean = true,
+    journeyArrivalPromptEnabled: Boolean = true,
+    onSetJourneyMemoriesEnabled: (Boolean) -> Unit = {},
+    onSetJourneyArrivalPromptEnabled: (Boolean) -> Unit = {},
+    onClearJourneyTrails: () -> Unit = {},
+    onClearAllJourneys: () -> Unit = {},
     onRequestConfirm: (SettingsConfirmRequest) -> Unit,
     onClearImageCache: () -> Unit,
     onClearHomeFeedCache: () -> Unit,
@@ -741,6 +747,62 @@ fun StorageSettingsContent(
                         confirmLabel = "Clear",
                         isDestructive = false,
                         onConfirm = onClearPaletteCache,
+                    ),
+                )
+            },
+        )
+    }
+
+    Spacer(Modifier.height(18.dp))
+    SettingsSectionLabel("JOURNEY & LOCATION PRIVACY")
+    SettingsGlassCard {
+        SettingsToggleRow(
+            title = "Record location memories",
+            subtitle = "Save route trails and GPS song pins on this device during trips",
+            checked = journeyMemoriesEnabled,
+            accent = accent,
+            onCheckedChange = onSetJourneyMemoriesEnabled,
+        )
+        SettingsRowDivider()
+        SettingsToggleRow(
+            title = "Arrival confirmation prompt",
+            subtitle = "Ask to finish on arrival while letting your current song play",
+            checked = journeyArrivalPromptEnabled,
+            accent = accent,
+            onCheckedChange = onSetJourneyArrivalPromptEnabled,
+        )
+        SettingsRowDivider()
+        SettingsActionRow(
+            icon = Icons.Filled.DeleteOutline,
+            title = "Clear saved GPS trails",
+            subtitle = "Remove route breadcrumbs & song coordinates while keeping song lists",
+            onClick = {
+                onRequestConfirm(
+                    SettingsConfirmRequest(
+                        title = "Clear GPS location trails?",
+                        message = "Removes saved coordinates and breadcrumb paths from all past journeys. Your journey titles and played songs stay intact.",
+                        confirmLabel = "Clear trails",
+                        isDestructive = true,
+                        onConfirm = onClearJourneyTrails,
+                    ),
+                )
+            },
+        )
+        SettingsRowDivider()
+        SettingsActionRow(
+            icon = Icons.Filled.DeleteOutline,
+            title = "Delete all journey memories",
+            subtitle = "Permanently remove all past journeys and pinned tracks",
+            trailingValue = "${stats.journeyCount} trips",
+            isDestructive = true,
+            onClick = {
+                onRequestConfirm(
+                    SettingsConfirmRequest(
+                        title = "Delete all journey memories?",
+                        message = "This permanently deletes ${stats.journeyCount} saved journey memories from this device.",
+                        confirmLabel = "Delete all",
+                        isDestructive = true,
+                        onConfirm = onClearAllJourneys,
                     ),
                 )
             },

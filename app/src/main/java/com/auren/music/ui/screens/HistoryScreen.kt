@@ -52,20 +52,28 @@ import androidx.compose.ui.unit.sp
 import com.auren.music.R
 import com.auren.music.domain.model.HistoryTimelineEntry
 import com.auren.music.domain.model.HistoryTimelineGrouper
+import com.auren.music.domain.model.JourneyDetail
+import com.auren.music.domain.model.JourneyRecord
+import com.auren.music.domain.model.MemoryDateFilter
 import com.auren.music.domain.model.Track
 import com.auren.music.ui.components.AurenArtwork
 import com.auren.music.ui.components.EmptyStatePanel
 import com.auren.music.ui.components.GlassControlPill
+import com.auren.music.ui.screens.journey.JourneyMemoriesList
 import com.auren.music.ui.theme.AurenEditorialType
 import com.auren.music.ui.theme.AurenTextMuted
 import com.auren.music.ui.theme.AurenTextPrimary
 import com.auren.music.ui.theme.AurenTextSecondary
 import com.auren.music.ui.theme.LocalAurenColors
 
+enum class HistoryMode(val label: String) {
+    LISTENING("Listening"),
+    MEMORIES("Journey Memories"),
+}
+
 /**
- * Dedicated 4th primary tab: editorial chronological Listening History timeline.
- * Displays ONLY real recorded plays grouped into Today, Yesterday, Earlier this week,
- * and Previous dates with relative playback timestamps and individual removal.
+ * Dedicated 4th primary tab: editorial chronological Listening History timeline
+ * paired with personal location-based Journey Memories.
  */
 @Composable
 fun HistoryScreen(
@@ -75,10 +83,21 @@ fun HistoryScreen(
     onTrackMore: (Track) -> Unit,
     onRemoveEntry: (Long) -> Unit,
     onClearAll: () -> Unit,
+    initialMode: HistoryMode = HistoryMode.LISTENING,
+    journeys: List<JourneyRecord> = emptyList(),
+    selectedMemoryFilter: MemoryDateFilter = MemoryDateFilter.ALL,
+    selectedJourneyDetail: JourneyDetail? = null,
+    onSelectMemoryFilter: (MemoryDateFilter) -> Unit = {},
+    onOpenJourneyDetail: (Long) -> Unit = {},
+    onCloseJourneyDetail: () -> Unit = {},
+    onReplayJourneyAll: (JourneyDetail) -> Unit = {},
+    onReplayJourneyTrack: (JourneyDetail, String) -> Unit = { _, _ -> },
+    onDeleteJourney: (Long) -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val extras = LocalAurenColors.current
     var showClearConfirm by remember { mutableStateOf(false) }
+    var activeMode by remember(initialMode) { mutableStateOf(initialMode) }
 
     val sections = remember(entries) { HistoryTimelineGrouper.group(entries) }
     val uniqueCount = remember(sections) { sections.sumOf { it.entries.size } }
@@ -112,47 +131,97 @@ fun HistoryScreen(
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             item(key = "history_header") {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 20.dp, vertical = 6.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            "History",
-                            style = AurenEditorialType.serifHero,
-                            color = AurenTextPrimary,
-                        )
-                        Spacer(Modifier.height(2.dp))
-                        Text(
-                            if (uniqueCount == 0) "Your listening timeline"
-                            else "$uniqueCount recent ${if (uniqueCount == 1) "track" else "tracks"}",
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = AurenTextSecondary,
-                        )
-                    }
-                    if (entries.isNotEmpty()) {
-                        GlassControlPill(
-                            modifier = Modifier
-                                .height(48.dp)
-                                .clickable { showClearConfirm = true }
-                                .testTag("history_clear_button"),
-                        ) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 14.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 20.dp, vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                "History",
+                                style = AurenEditorialType.serifHero,
+                                color = AurenTextPrimary,
+                            )
+                            Spacer(Modifier.height(2.dp))
+                            Text(
+                                if (activeMode == HistoryMode.MEMORIES) {
+                                    if (journeys.isEmpty()) "Routes & listening memories"
+                                    else "${journeys.size} saved ${if (journeys.size == 1) "journey" else "journeys"}"
+                                } else {
+                                    if (uniqueCount == 0) "Your listening timeline"
+                                    else "$uniqueCount recent ${if (uniqueCount == 1) "track" else "tracks"}"
+                                },
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = AurenTextSecondary,
+                            )
+                        }
+                        if (activeMode == HistoryMode.LISTENING && entries.isNotEmpty()) {
+                            GlassControlPill(
+                                modifier = Modifier
+                                    .height(48.dp)
+                                    .clickable { showClearConfirm = true }
+                                    .testTag("history_clear_button"),
                             ) {
-                                Icon(Icons.Filled.DeleteOutline, null, tint = AurenTextSecondary, modifier = Modifier.size(16.dp))
-                                Text("Clear", style = MaterialTheme.typography.labelLarge, color = AurenTextSecondary)
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 14.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                ) {
+                                    Icon(Icons.Filled.DeleteOutline, null, tint = AurenTextSecondary, modifier = Modifier.size(16.dp))
+                                    Text("Clear", style = MaterialTheme.typography.labelLarge, color = AurenTextSecondary)
+                                }
+                            }
+                        }
+                    }
+
+                    // 2-segment Listening History | Journey Memories pill switcher
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 20.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        HistoryMode.entries.forEach { mode ->
+                            val selected = mode == activeMode
+                            GlassControlPill(
+                                selected = selected,
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(48.dp)
+                                    .clickable { activeMode = mode }
+                                    .testTag("history_mode_${mode.name.lowercase()}"),
+                            ) {
+                                Box(contentAlignment = Alignment.Center) {
+                                    Text(
+                                        text = mode.label,
+                                        style = MaterialTheme.typography.labelLarge,
+                                        color = if (selected) AurenTextPrimary else AurenTextSecondary,
+                                        maxLines = 1,
+                                    )
+                                }
                             }
                         }
                     }
                 }
             }
 
-            if (sections.isEmpty()) {
+            if (activeMode == HistoryMode.MEMORIES) {
+                item(key = "journey_memories_content") {
+                    JourneyMemoriesList(
+                        journeys = journeys,
+                        selectedFilter = selectedMemoryFilter,
+                        selectedDetail = selectedJourneyDetail,
+                        onSelectFilter = onSelectMemoryFilter,
+                        onOpenDetail = onOpenJourneyDetail,
+                        onCloseDetail = onCloseJourneyDetail,
+                        onReplayAll = onReplayJourneyAll,
+                        onReplayTrack = onReplayJourneyTrack,
+                        onDeleteJourney = onDeleteJourney,
+                    )
+                }
+            } else if (sections.isEmpty()) {
                 item(key = "history_empty") {
                     EmptyStatePanel(
                         icon = Icons.Filled.History,

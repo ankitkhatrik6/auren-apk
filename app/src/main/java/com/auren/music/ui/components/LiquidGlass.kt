@@ -407,6 +407,7 @@ fun GlassView(
     enableBlur: Boolean = true,
     blurRadius: Dp? = null,
     borderAlpha: Float = 0.14f,
+    darkScrimAlpha: Float = 0f,
     contentAlignment: Alignment = Alignment.TopStart,
     content: @Composable BoxScope.() -> Unit,
 ) {
@@ -619,6 +620,15 @@ fun GlassView(
             )
         }
 
+        // Optional smoked-obsidian readability tint keeps white text/icons crisp over bright/white artwork
+        if (darkScrimAlpha > 0.001f) {
+            Box(
+                modifier = Modifier
+                    .matchParentSize()
+                    .background(Color(0xFF07070B).copy(alpha = darkScrimAlpha.coerceIn(0f, 0.72f))),
+            )
+        }
+
         // Layer 2: Feather-thin grazing corner specular glint & optical depth trough (NO solid white border!)
         Box(
             modifier = Modifier
@@ -719,6 +729,7 @@ fun LiquidGlassSurface(
     enableBlur: Boolean = true,
     blurRadius: Dp? = null,
     borderAlpha: Float = 0.14f,
+    darkScrimAlpha: Float = 0f,
     contentAlignment: Alignment = Alignment.TopStart,
     content: @Composable BoxScope.() -> Unit,
 ) {
@@ -734,6 +745,7 @@ fun LiquidGlassSurface(
         enableBlur = enableBlur,
         blurRadius = blurRadius,
         borderAlpha = borderAlpha,
+        darkScrimAlpha = darkScrimAlpha,
         contentAlignment = contentAlignment,
         content = content,
     )
@@ -751,6 +763,7 @@ fun GlassContainer(
     shape: Shape = CircleShape,
     isInteractive: Boolean = true,
     elevated: Boolean = false,
+    darkScrimAlpha: Float = 0.34f,
     contentPaddingHorizontal: Dp = 4.dp,
     contentPaddingVertical: Dp = 2.dp,
     content: @Composable RowScope.() -> Unit,
@@ -764,6 +777,7 @@ fun GlassContainer(
         baseAlpha = 0.20f,
         elevated = elevated,
         borderAlpha = 0.14f,
+        darkScrimAlpha = darkScrimAlpha,
         contentAlignment = Alignment.Center,
     ) {
         Row(

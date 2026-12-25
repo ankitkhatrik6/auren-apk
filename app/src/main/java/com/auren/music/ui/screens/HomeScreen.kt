@@ -28,6 +28,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Navigation
 import androidx.compose.material.icons.filled.PersonOutline
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Settings
@@ -91,10 +92,12 @@ fun HomeScreen(
     favoriteTracks: List<Track>,
     currentTrackKey: String?,
     isPlaying: Boolean = false,
+    isJourneyActive: Boolean = false,
     onSelectChip: (HomeFilterChip) -> Unit,
     onRefresh: () -> Unit,
     onQuickAddClick: () -> Unit,
     onSettingsClick: () -> Unit,
+    onJourneyClick: () -> Unit = {},
     onPlayTrack: (Track, List<Track>) -> Unit,
     onTrackMore: (Track) -> Unit,
     onOpenAlbum: (AlbumRef) -> Unit,
@@ -380,33 +383,72 @@ fun HomeScreen(
                     accentColor = extras.adaptive.vibrant,
                     isPlaying = isPlaying,
                 )
-                GlassContainer(
-                    spacing = 2.dp,
-                    elevated = true,
-                    contentPaddingHorizontal = 2.dp,
-                    contentPaddingVertical = 0.dp,
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    IconButton(
-                        onClick = onQuickAddClick,
-                        modifier = Modifier.testTag("home_quick_add_button"),
+                    GlassControlPill(
+                        selected = isJourneyActive,
+                        modifier = Modifier
+                            .height(48.dp)
+                            .clickable(onClick = onJourneyClick)
+                            .testTag("home_journey_pill"),
                     ) {
-                        Icon(
-                            Icons.Filled.Add,
-                            contentDescription = stringResource(R.string.cd_quick_add),
-                            tint = AurenTextPrimary,
-                            modifier = Modifier.size(20.dp),
-                        )
+                        Row(
+                            modifier = Modifier.padding(horizontal = 13.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(5.dp),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Filled.Navigation,
+                                contentDescription = stringResource(R.string.cd_open_journey),
+                                tint = if (isJourneyActive) Color(0xFFC93A56) else AurenTextPrimary,
+                                modifier = Modifier.size(16.dp),
+                            )
+                            Text(
+                                text = stringResource(R.string.journey_label),
+                                style = MaterialTheme.typography.labelLarge,
+                                color = AurenTextPrimary,
+                                maxLines = 1,
+                            )
+                            if (isJourneyActive) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(6.dp)
+                                        .clip(CircleShape)
+                                        .background(Color(0xFFC93A56)),
+                                )
+                            }
+                        }
                     }
-                    IconButton(
-                        onClick = onSettingsClick,
-                        modifier = Modifier.testTag("home_settings_button"),
+                    GlassContainer(
+                        spacing = 2.dp,
+                        elevated = true,
+                        contentPaddingHorizontal = 2.dp,
+                        contentPaddingVertical = 0.dp,
                     ) {
-                        Icon(
-                            Icons.Filled.Settings,
-                            contentDescription = stringResource(R.string.cd_settings),
-                            tint = AurenTextPrimary,
-                            modifier = Modifier.size(19.dp),
-                        )
+                        IconButton(
+                            onClick = onQuickAddClick,
+                            modifier = Modifier.testTag("home_quick_add_button"),
+                        ) {
+                            Icon(
+                                Icons.Filled.Add,
+                                contentDescription = stringResource(R.string.cd_quick_add),
+                                tint = AurenTextPrimary,
+                                modifier = Modifier.size(20.dp),
+                            )
+                        }
+                        IconButton(
+                            onClick = onSettingsClick,
+                            modifier = Modifier.testTag("home_settings_button"),
+                        ) {
+                            Icon(
+                                Icons.Filled.Settings,
+                                contentDescription = stringResource(R.string.cd_settings),
+                                tint = AurenTextPrimary,
+                                modifier = Modifier.size(19.dp),
+                            )
+                        }
                     }
                 }
             }

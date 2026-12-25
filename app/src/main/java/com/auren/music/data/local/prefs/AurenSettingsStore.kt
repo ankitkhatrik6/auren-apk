@@ -49,6 +49,8 @@ data class AurenSettings(
     val lastDominantArgb: Int? = null,
     val lastVibrantArgb: Int? = null,
     val lastMutedArgb: Int? = null,
+    val journeyMemoriesEnabled: Boolean = true,
+    val journeyArrivalPromptEnabled: Boolean = true,
 )
 
 class AurenSettingsStore(private val context: Context) {
@@ -78,6 +80,8 @@ class AurenSettingsStore(private val context: Context) {
         val LAST_DOMINANT_ARGB = intPreferencesKey("last_dominant_argb")
         val LAST_VIBRANT_ARGB = intPreferencesKey("last_vibrant_argb")
         val LAST_MUTED_ARGB = intPreferencesKey("last_muted_argb")
+        val JOURNEY_MEMORIES_ENABLED = booleanPreferencesKey("journey_memories_enabled")
+        val JOURNEY_ARRIVAL_PROMPT_ENABLED = booleanPreferencesKey("journey_arrival_prompt_enabled")
     }
 
     val settings: Flow<AurenSettings> = context.aurenDataStore.data.map { prefs ->
@@ -111,6 +115,8 @@ class AurenSettingsStore(private val context: Context) {
             lastDominantArgb = prefs[Keys.LAST_DOMINANT_ARGB],
             lastVibrantArgb = prefs[Keys.LAST_VIBRANT_ARGB],
             lastMutedArgb = prefs[Keys.LAST_MUTED_ARGB],
+            journeyMemoriesEnabled = prefs[Keys.JOURNEY_MEMORIES_ENABLED] ?: true,
+            journeyArrivalPromptEnabled = prefs[Keys.JOURNEY_ARRIVAL_PROMPT_ENABLED] ?: true,
         )
     }
 
@@ -217,6 +223,14 @@ class AurenSettingsStore(private val context: Context) {
             it[Keys.LAST_VIBRANT_ARGB] = vibrantArgb
             it[Keys.LAST_MUTED_ARGB] = mutedArgb
         }
+    }
+
+    suspend fun setJourneyMemoriesEnabled(enabled: Boolean) {
+        context.aurenDataStore.edit { it[Keys.JOURNEY_MEMORIES_ENABLED] = enabled }
+    }
+
+    suspend fun setJourneyArrivalPromptEnabled(enabled: Boolean) {
+        context.aurenDataStore.edit { it[Keys.JOURNEY_ARRIVAL_PROMPT_ENABLED] = enabled }
     }
 
     private fun decodeBands(raw: String?): List<Float> {

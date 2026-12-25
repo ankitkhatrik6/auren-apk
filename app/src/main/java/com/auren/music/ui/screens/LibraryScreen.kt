@@ -593,6 +593,7 @@ fun LibraryScreen(
                         tintAlpha = 0.06f,
                         baseAlpha = 0.28f,
                         borderAlpha = 0.14f,
+                        darkScrimAlpha = 0.36f,
                         enableBlur = true,
                     ) {
                         TextField(

@@ -447,6 +447,7 @@ fun SearchScreen(
                         baseAlpha = 0.28f,
                         elevated = true,
                         borderAlpha = 0.14f,
+                        darkScrimAlpha = 0.36f,
                     ) {
                         TextField(
                             value = state.query,

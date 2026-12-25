@@ -241,4 +241,18 @@ class AurenAppContainer(context: Context) {
             settingsStore = settingsStore,
         )
     }
+
+    // Auren Journey repositories (free OSM / Photon / Nominatim / OSRM + real device GPS)
+    val geocodingRepository: com.auren.music.journey.GeocodingRepository by lazy {
+        com.auren.music.journey.PhotonNominatimGeocodingRepository(httpClient)
+    }
+    val routeRepository: com.auren.music.journey.RouteRepository by lazy {
+        com.auren.music.journey.OsrmRouteRepository(httpClient)
+    }
+    val locationRepository: com.auren.music.journey.LocationRepository by lazy {
+        com.auren.music.journey.DeviceLocationRepository(appContext)
+    }
+    val journeyStoreRepository: com.auren.music.journey.JourneyStoreRepository by lazy {
+        com.auren.music.journey.JourneyStoreRepository(database.journeyDao())
+    }
 }

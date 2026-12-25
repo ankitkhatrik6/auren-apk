@@ -51,6 +51,7 @@ import com.auren.music.ui.components.liquidGlassBackdropSource
 import com.auren.music.ui.components.rememberLiquidGlassBackdropState
 import com.auren.music.ui.screens.AurenSplashOverlay
 import com.auren.music.ui.screens.DetailScreen
+import com.auren.music.ui.screens.HistoryMode
 import com.auren.music.ui.screens.HistoryScreen
 import com.auren.music.ui.screens.HomeScreen
 import com.auren.music.ui.screens.LibraryScreen
@@ -58,14 +59,17 @@ import com.auren.music.ui.screens.OnboardingScreen
 import com.auren.music.ui.screens.PlayerScreen
 import com.auren.music.ui.screens.SearchScreen
 import com.auren.music.ui.screens.SettingsScreen
+import com.auren.music.ui.screens.journey.JourneyScreen
 import com.auren.music.ui.theme.AdaptiveArtworkColors
 import com.auren.music.ui.theme.AurenMotion
 import com.auren.music.ui.theme.AurenTheme
 import com.auren.music.ui.viewmodel.AurenViewModelFactory
 import com.auren.music.ui.viewmodel.DetailViewModel
 import com.auren.music.ui.viewmodel.HomeViewModel
+import com.auren.music.ui.viewmodel.JourneyViewModel
 import com.auren.music.ui.viewmodel.LibraryTab
 import com.auren.music.ui.viewmodel.LibraryViewModel
+import com.auren.music.ui.viewmodel.MemoriesViewModel
 import com.auren.music.ui.viewmodel.SearchViewModel
 import com.auren.music.ui.viewmodel.SettingsViewModel
 import kotlinx.coroutines.launch
@@ -84,6 +88,7 @@ class MainActivity : ComponentActivity() {
 private sealed interface OverlayRoute {
     data object None : OverlayRoute
     data object Settings : OverlayRoute
+    data object Journey : OverlayRoute
     data class Artist(val providerId: ProviderId, val id: String) : OverlayRoute
     data class Album(val providerId: ProviderId, val id: String) : OverlayRoute
     data class RemotePlaylist(val providerId: ProviderId, val id: String) : OverlayRoute
@@ -101,6 +106,8 @@ private fun AurenRoot(container: com.auren.music.di.AurenAppContainer) {
     val libraryVm: LibraryViewModel = viewModel(factory = factory)
     val detailVm: DetailViewModel = viewModel(factory = factory)
     val settingsVm: SettingsViewModel = viewModel(factory = factory)
+    val journeyVm: JourneyViewModel = viewModel(factory = factory)
+    val memoriesVm: MemoriesViewModel = viewModel(factory = factory)
 
     val settings by settingsVm.settings.collectAsStateWithLifecycle()
     val storageStats by settingsVm.storageStats.collectAsStateWithLifecycle()
@@ -124,6 +131,15 @@ private fun AurenRoot(container: com.auren.music.di.AurenAppContainer) {
     val detailState by detailVm.uiState.collectAsStateWithLifecycle()
     val libMessage by libraryVm.statusMessage.collectAsStateWithLifecycle()
     val settingsMessage by settingsVm.statusMessage.collectAsStateWithLifecycle()
+    val journeyState by journeyVm.uiState.collectAsStateWithLifecycle()
+    val journeyTrackingState by journeyVm.trackingState.collectAsStateWithLifecycle()
+    val pinnedDestinations by journeyVm.pinnedDestinations.collectAsStateWithLifecycle()
+    val recentDestinations by journeyVm.recentDestinations.collectAsStateWithLifecycle()
+    val recentJourneys by journeyVm.recentJourneys.collectAsStateWithLifecycle()
+    val filteredMemories by memoriesVm.filteredJourneys.collectAsStateWithLifecycle()
+    val memoryDateFilter by memoriesVm.dateFilter.collectAsStateWithLifecycle()
+    val selectedJourneyDetail by memoriesVm.selectedDetail.collectAsStateWithLifecycle()
+    val memoriesMessage by memoriesVm.statusMessage.collectAsStateWithLifecycle()
 
     // Launch gate: pure-black animated splash -> onboarding (new installs) or main shell (existing installs)
     var showSplash by remember { mutableStateOf(true) }
@@ -168,6 +184,7 @@ private fun AurenRoot(container: com.auren.music.di.AurenAppContainer) {
 
     val snackbarHostState = remember { SnackbarHostState() }
     var selectedDest by remember { mutableStateOf(TopDestination.HOME) }
+    var historyInitialMode by remember { mutableStateOf(HistoryMode.LISTENING) }
     var overlay by remember { mutableStateOf<OverlayRoute>(OverlayRoute.None) }
     var showFullPlayer by remember { mutableStateOf(false) }
     var openPlayerInQueue by remember { mutableStateOf(false) }
@@ -259,6 +276,23 @@ private fun AurenRoot(container: com.auren.music.di.AurenAppContainer) {
         settingsMessage?.let {
             snackbarHostState.showSnackbar(it)
             settingsVm.clearMessage()
+        }
+    }
+    LaunchedEffect(memoriesMessage) {
+        memoriesMessage?.let {
+            snackbarHostState.showSnackbar(it)
+            memoriesVm.clearMessage()
+        }
+    }
+    LaunchedEffect(Unit) {
+        val openJourneyExtra = (context as? ComponentActivity)?.intent?.getBooleanExtra(
+            com.auren.music.journey.JourneyTrackingService.EXTRA_OPEN_JOURNEY,
+            false,
+        ) == true
+        if (openJourneyExtra || journeyTrackingState.isActiveOrPaused) {
+            if (openJourneyExtra) overlay = OverlayRoute.Journey
+        } else {
+            container.journeyStoreRepository.markStaleActiveAsInterrupted()
         }
     }
 
@@ -384,6 +418,62 @@ private fun AurenRoot(container: com.auren.music.di.AurenAppContainer) {
                                         }
                                     },
                                     onImportBackup = { importBackupLauncher.launch(arrayOf("application/json", "*/*")) },
+                                    onSetJourneyMemoriesEnabled = settingsVm::setJourneyMemoriesEnabled,
+                                    onSetJourneyArrivalPromptEnabled = settingsVm::setJourneyArrivalPromptEnabled,
+                                    onClearJourneyTrails = settingsVm::clearJourneyLocationTrails,
+                                    onClearAllJourneys = settingsVm::clearAllJourneys,
+                                )
+                            }
+                            OverlayRoute.Journey -> {
+                                JourneyScreen(
+                                    uiState = journeyState,
+                                    trackingState = journeyTrackingState,
+                                    pinnedDestinations = pinnedDestinations,
+                                    recentDestinations = recentDestinations,
+                                    recentJourneys = recentJourneys,
+                                    playerState = playerState,
+                                    positionMsFlow = container.playerController.positionMs,
+                                    onBack = { overlay = OverlayRoute.None },
+                                    onRefreshLocation = journeyVm::refreshPermissionAndLocation,
+                                    onRecenter = journeyVm::requestRecenter,
+                                    onSearchQueryChange = journeyVm::onSearchQueryChanged,
+                                    onSubmitSearch = journeyVm::submitSearch,
+                                    onClearSearch = journeyVm::clearSearch,
+                                    onSelectDestination = journeyVm::selectDestination,
+                                    onMapLongPress = journeyVm::selectMapPin,
+                                    onSelectRoute = journeyVm::selectRoute,
+                                    onRetryRoute = {
+                                        journeyState.selectedDestination?.let { journeyVm.computeRouteTo(it) }
+                                    },
+                                    onClearDestination = journeyVm::clearSelectedDestination,
+                                    onTogglePin = journeyVm::togglePinDestination,
+                                    onOpenSoundtrackPreview = { journeyVm.openSoundtrackPreview(shuffle = false) },
+                                    onDismissSoundtrackPreview = journeyVm::dismissSoundtrackPreview,
+                                    onRemoveCandidate = journeyVm::removeSoundtrackCandidate,
+                                    onShuffleSoundtrack = journeyVm::shuffleSoundtrackPreview,
+                                    onStartJourney = { tracks, mode ->
+                                        journeyVm.startJourney(context, tracks, mode)
+                                    },
+                                    onPauseOrResume = { journeyVm.pauseOrResumeJourney(context) },
+                                    onEndJourney = { arrived -> journeyVm.endJourney(context, arrived) },
+                                    onDismissArrivalKeepTracking = { journeyVm.dismissArrivalAndKeepTracking(context) },
+                                    onDismissCompletionSummary = journeyVm::dismissCompletionSummary,
+                                    onTogglePlayPause = container.playerController::togglePlayPause,
+                                    onPreviousTrack = container.playerController::previous,
+                                    onNextTrack = container.playerController::next,
+                                    onOpenFullPlayer = {
+                                        openPlayerInQueue = false
+                                        showFullPlayer = true
+                                    },
+                                    onOpenQueue = {
+                                        openPlayerInQueue = true
+                                        showFullPlayer = true
+                                    },
+                                    onOpenMemories = {
+                                        overlay = OverlayRoute.None
+                                        historyInitialMode = HistoryMode.MEMORIES
+                                        selectedDest = TopDestination.HISTORY
+                                    },
                                 )
                             }
                             is OverlayRoute.Artist, is OverlayRoute.Album, is OverlayRoute.RemotePlaylist, is OverlayRoute.LocalPlaylist -> {
@@ -462,10 +552,12 @@ private fun AurenRoot(container: com.auren.music.di.AurenAppContainer) {
                                             favoriteTracks = favoriteTracks,
                                             currentTrackKey = playerState.currentTrack?.compositeKey,
                                             isPlaying = playerState.isPlaying,
+                                            isJourneyActive = journeyTrackingState.isActiveOrPaused,
                                             onSelectChip = homeVm::selectChip,
                                             onRefresh = { homeVm.loadHome(forceRefresh = true) },
                                             onQuickAddClick = { showQuickAdd = true },
                                             onSettingsClick = { overlay = OverlayRoute.Settings },
+                                            onJourneyClick = { overlay = OverlayRoute.Journey },
                                             onPlayTrack = { t, ctx -> container.playerController.playTrack(t, ctx) },
                                             onTrackMore = { optionsTrack = it },
                                             onOpenAlbum = { openAlbumDetail(it.providerId, it.id) },
@@ -526,6 +618,16 @@ private fun AurenRoot(container: com.auren.music.di.AurenAppContainer) {
                                             onTrackMore = { optionsTrack = it },
                                             onRemoveEntry = libraryVm::deleteHistoryEntry,
                                             onClearAll = libraryVm::clearHistory,
+                                            initialMode = historyInitialMode,
+                                            journeys = filteredMemories,
+                                            selectedMemoryFilter = memoryDateFilter,
+                                            selectedJourneyDetail = selectedJourneyDetail,
+                                            onSelectMemoryFilter = memoriesVm::selectDateFilter,
+                                            onOpenJourneyDetail = memoriesVm::openJourneyDetail,
+                                            onCloseJourneyDetail = memoriesVm::closeJourneyDetail,
+                                            onReplayJourneyAll = memoriesVm::replayJourneyTracks,
+                                            onReplayJourneyTrack = memoriesVm::replaySingleTrack,
+                                            onDeleteJourney = memoriesVm::deleteJourney,
                                         )
                                     }
                                 }
@@ -535,7 +637,7 @@ private fun AurenRoot(container: com.auren.music.di.AurenAppContainer) {
                         } // end CompositionLocalProvider(null)
 
                         // Persistent Liquid Glass Floating Mini-Player + 4-Tab Dock
-                        if (overlay != OverlayRoute.Settings && !showFullPlayer) {
+                        if (overlay != OverlayRoute.Settings && overlay != OverlayRoute.Journey && !showFullPlayer) {
                             androidx.compose.runtime.CompositionLocalProvider(
                                 LocalLiquidGlassBackdrop provides mainBackdrop,
                             ) {
