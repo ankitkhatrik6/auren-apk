@@ -80,7 +80,6 @@ import com.auren.music.ui.theme.AurenEditorialType
 import com.auren.music.ui.theme.AurenTextPrimary
 import com.auren.music.ui.theme.AurenTextSecondary
 import com.auren.music.ui.theme.LocalAurenColors
-import com.auren.music.ui.viewmodel.HomeFilterChip
 import com.auren.music.ui.viewmodel.HomeUiState
 import java.util.Calendar
 
@@ -93,7 +92,6 @@ fun HomeScreen(
     currentTrackKey: String?,
     isPlaying: Boolean = false,
     isJourneyActive: Boolean = false,
-    onSelectChip: (HomeFilterChip) -> Unit,
     onRefresh: () -> Unit,
     onQuickAddClick: () -> Unit,
     onSettingsClick: () -> Unit,
@@ -107,50 +105,29 @@ fun HomeScreen(
 ) {
     val extras = LocalAurenColors.current
     val pullState = rememberPullToRefreshState()
-    val greeting = remember {
+    val (greeting, sweetMessage) = remember {
         when (Calendar.getInstance().get(Calendar.HOUR_OF_DAY)) {
-            in 5..11 -> "Good morning"
-            in 12..17 -> "Good afternoon"
-            in 18..22 -> "Good evening"
-            else -> "Late night"
+            in 5..11 -> "Good morning" to "Hope today treats you gently — press play whenever you're ready"
+            in 12..17 -> "Good afternoon" to "Take a little breather. Your favorite songs are right here"
+            in 18..22 -> "Good evening" to "Unwind softly — you deserve a quiet moment with good music"
+            else -> "Late night" to "Still up? Let's keep the night calm and warm together"
         }
     }
 
-    val filteredSections = remember(state.sections, state.selectedChip) {
-        val base = state.sections.filterNot { it.id == "local_library" || it.id.startsWith("local_") }
-        val selected = when (state.selectedChip) {
-            HomeFilterChip.ALL -> base
-            HomeFilterChip.DISCOVER -> base.filter { it.id != "recently_played" }
-            HomeFilterChip.NEW_RELEASES -> base.filter {
-                it.id.contains("new_release", true) ||
-                    it.title.contains("new release", true) ||
-                    it.title.contains("fresh", true) ||
-                    it.title.contains("latest", true)
-            }.ifEmpty { base.filter { it.items.any { item -> item is HomeCardItem.AlbumItem } }.ifEmpty { base.take(3) } }
-            HomeFilterChip.CHARTS -> base.filter {
-                it.title.contains("chart", true) ||
-                    it.title.contains("trend", true) ||
-                    it.title.contains("top", true) ||
-                    it.title.contains("popular", true) ||
-                    it.id.contains("trending") ||
-                    it.id.contains("chart")
-            }.ifEmpty { base.take(3) }
-        }
-        selected.distinctBy { it.id }
+    val filteredSections = remember(state.sections) {
+        state.sections
+            .filterNot { it.id == "local_library" || it.id.startsWith("local_") }
+            .distinctBy { it.id }
     }
 
-    // 3x3 Speed Dial blending favorites & recents, gracefully filled from discovery tracks when needed
-    val speedDialTracks = remember(favoriteTracks, recentTracks, state.sections, state.selectedChip) {
-        if (state.selectedChip == HomeFilterChip.CHARTS) {
-            emptyList()
-        } else {
-            val discoveryFallback = state.sections.flatMap { s ->
-                s.items.mapNotNull { (it as? HomeCardItem.TrackItem)?.track }
-            }
-            (favoriteTracks + recentTracks + discoveryFallback)
-                .distinctBy { it.compositeKey }
-                .take(9)
+    // 3x3 Speed Dial blending favorites & recents, gracefully filled from feed tracks when needed
+    val speedDialTracks = remember(favoriteTracks, recentTracks, state.sections) {
+        val fallbackTracks = state.sections.flatMap { s ->
+            s.items.mapNotNull { (it as? HomeCardItem.TrackItem)?.track }
         }
+        (favoriteTracks + recentTracks + fallbackTracks)
+            .distinctBy { it.compositeKey }
+            .take(9)
     }
 
     val homeHeaderBackdrop = rememberLiquidGlassBackdropState()
@@ -237,49 +214,10 @@ fun HomeScreen(
                     )
                     Spacer(Modifier.height(4.dp))
                     Text(
-                        text = if (recentTracks.isNotEmpty()) {
-                            "Curated from your quiet hours and new discoveries"
-                        } else {
-                            "An editorial sanctuary for music and local audio"
-                        },
+                        text = sweetMessage,
                         style = MaterialTheme.typography.bodyMedium,
                         color = AurenTextSecondary,
                     )
-                }
-            }
-
-            // Minimal glass filter pills
-            item(key = "filter_pills") {
-                LazyRow(
-                    contentPadding = PaddingValues(horizontal = 20.dp),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    items(HomeFilterChip.entries) { chip ->
-                        val selected = chip == state.selectedChip
-                        val interaction = remember { MutableInteractionSource() }
-                        GlassControlPill(
-                            selected = selected,
-                            modifier = Modifier
-                                .height(48.dp)
-                                .aurenPressScale(interaction)
-                                .clickable(interactionSource = interaction, indication = null) {
-                                    onSelectChip(chip)
-                                }
-                                .testTag("home_chip_${chip.name.lowercase()}"),
-                        ) {
-                            Box(
-                                modifier = Modifier.padding(horizontal = 18.dp),
-                                contentAlignment = Alignment.Center,
-                            ) {
-                                Text(
-                                    text = chip.label,
-                                    style = MaterialTheme.typography.labelLarge,
-                                    color = if (selected) AurenTextPrimary else AurenTextSecondary,
-                                    maxLines = 1,
-                                )
-                            }
-                        }
-                    }
                 }
             }
 

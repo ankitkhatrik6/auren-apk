@@ -5,6 +5,7 @@ import android.content.Intent
 import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -537,6 +538,11 @@ private fun AurenRoot(container: com.auren.music.di.AurenAppContainer) {
                                 )
                             }
                             OverlayRoute.None -> {
+                                BackHandler(
+                                    enabled = !showFullPlayer && selectedDest != TopDestination.HOME,
+                                ) {
+                                    selectedDest = TopDestination.HOME
+                                }
                                 AnimatedContent(
                                     targetState = selectedDest,
                                     transitionSpec = {
@@ -553,7 +559,6 @@ private fun AurenRoot(container: com.auren.music.di.AurenAppContainer) {
                                             currentTrackKey = playerState.currentTrack?.compositeKey,
                                             isPlaying = playerState.isPlaying,
                                             isJourneyActive = journeyTrackingState.isActiveOrPaused,
-                                            onSelectChip = homeVm::selectChip,
                                             onRefresh = { homeVm.loadHome(forceRefresh = true) },
                                             onQuickAddClick = { showQuickAdd = true },
                                             onSettingsClick = { overlay = OverlayRoute.Settings },
