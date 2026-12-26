@@ -67,9 +67,11 @@ import com.auren.music.domain.model.Track
 import com.auren.music.ui.components.AurenArtwork
 import com.auren.music.ui.components.EmptyStatePanel
 import com.auren.music.ui.components.ErrorRetryBanner
+import com.auren.music.ui.components.AurenGlassTextShadow
 import com.auren.music.ui.components.GlassContainer
 import com.auren.music.ui.components.GlassControlPill
 import com.auren.music.ui.components.LocalLiquidGlassBackdrop
+import com.auren.music.ui.components.ShadowedGlassIcon
 import com.auren.music.ui.components.liquidGlassBackdropSource
 import com.auren.music.ui.components.rememberLiquidGlassBackdropState
 import com.auren.music.ui.components.SkeletonCardRow
@@ -337,7 +339,7 @@ fun HomeScreen(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(5.dp),
                         ) {
-                            Icon(
+                            ShadowedGlassIcon(
                                 imageVector = Icons.Filled.Navigation,
                                 contentDescription = stringResource(R.string.cd_open_journey),
                                 tint = if (isJourneyActive) Color(0xFFC93A56) else AurenTextPrimary,
@@ -345,7 +347,7 @@ fun HomeScreen(
                             )
                             Text(
                                 text = stringResource(R.string.journey_label),
-                                style = MaterialTheme.typography.labelLarge,
+                                style = MaterialTheme.typography.labelLarge.copy(shadow = AurenGlassTextShadow),
                                 color = AurenTextPrimary,
                                 maxLines = 1,
                             )
@@ -361,7 +363,7 @@ fun HomeScreen(
                     }
                     GlassContainer(
                         spacing = 2.dp,
-                        elevated = true,
+                        elevated = false,
                         contentPaddingHorizontal = 2.dp,
                         contentPaddingVertical = 0.dp,
                     ) {
@@ -369,8 +371,8 @@ fun HomeScreen(
                             onClick = onQuickAddClick,
                             modifier = Modifier.testTag("home_quick_add_button"),
                         ) {
-                            Icon(
-                                Icons.Filled.Add,
+                            ShadowedGlassIcon(
+                                imageVector = Icons.Filled.Add,
                                 contentDescription = stringResource(R.string.cd_quick_add),
                                 tint = AurenTextPrimary,
                                 modifier = Modifier.size(20.dp),
@@ -380,8 +382,8 @@ fun HomeScreen(
                             onClick = onSettingsClick,
                             modifier = Modifier.testTag("home_settings_button"),
                         ) {
-                            Icon(
-                                Icons.Filled.Settings,
+                            ShadowedGlassIcon(
+                                imageVector = Icons.Filled.Settings,
                                 contentDescription = stringResource(R.string.cd_settings),
                                 tint = AurenTextPrimary,
                                 modifier = Modifier.size(19.dp),

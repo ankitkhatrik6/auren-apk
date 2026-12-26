@@ -17,7 +17,20 @@ import java.io.File
  * render real music sections instantaneously while fresh network data loads.
  */
 class HomeFeedDiskCache(context: Context) {
-    private val cacheFile = File(context.cacheDir, "home_feed_cache_v2.json")
+    private val cacheFile = File(context.cacheDir, "home_feed_cache_v3.json")
+    private val legacyV2File = File(context.cacheDir, "home_feed_cache_v2.json")
+
+    init {
+        deleteLegacyCache()
+    }
+
+    private fun deleteLegacyCache() {
+        runCatching {
+            if (legacyV2File.exists()) legacyV2File.delete()
+            val legacyTmp = File(legacyV2File.parentFile, "${legacyV2File.name}.tmp")
+            if (legacyTmp.exists()) legacyTmp.delete()
+        }
+    }
 
     fun read(): List<HomeSection> = runCatching {
         if (!cacheFile.exists()) return emptyList()
@@ -41,6 +54,7 @@ class HomeFeedDiskCache(context: Context) {
     }.getOrDefault(0L)
 
     fun clear() {
+        deleteLegacyCache()
         runCatching {
             if (cacheFile.exists()) cacheFile.delete()
             val tmp = File(cacheFile.parentFile, "${cacheFile.name}.tmp")

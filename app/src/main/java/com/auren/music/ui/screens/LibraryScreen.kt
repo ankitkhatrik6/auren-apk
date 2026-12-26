@@ -85,7 +85,9 @@ import com.auren.music.ui.components.GlassContainer
 import com.auren.music.ui.components.GlassControlPill
 import com.auren.music.ui.components.GlassEffectStyle
 import com.auren.music.ui.components.LiquidGlassSurface
+import com.auren.music.ui.components.AurenGlassTextShadow
 import com.auren.music.ui.components.LocalLiquidGlassBackdrop
+import com.auren.music.ui.components.ShadowedGlassIcon
 import com.auren.music.ui.components.liquidGlassBackdropSource
 import com.auren.music.ui.components.rememberLiquidGlassBackdropState
 import com.auren.music.ui.components.TrackListRow
@@ -527,7 +529,7 @@ fun LibraryScreen(
                     )
                     GlassContainer(
                         spacing = 2.dp,
-                        elevated = true,
+                        elevated = false,
                         contentPaddingHorizontal = 2.dp,
                         contentPaddingVertical = 0.dp,
                     ) {
@@ -536,7 +538,7 @@ fun LibraryScreen(
                                 onClick = { isGridView = !isGridView },
                                 modifier = Modifier.testTag("library_view_toggle"),
                             ) {
-                                Icon(
+                                ShadowedGlassIcon(
                                     imageVector = if (isGridView) Icons.Filled.ViewList else Icons.Filled.GridView,
                                     contentDescription = stringResource(if (isGridView) R.string.cd_list_view else R.string.cd_grid_view),
                                     tint = AurenTextSecondary,
@@ -547,7 +549,7 @@ fun LibraryScreen(
                             onClick = onQuickAdd,
                             modifier = Modifier.testTag("library_quick_add"),
                         ) {
-                            Icon(Icons.Filled.Add, contentDescription = stringResource(R.string.cd_quick_add), tint = AurenTextPrimary)
+                            ShadowedGlassIcon(Icons.Filled.Add, contentDescription = stringResource(R.string.cd_quick_add), tint = AurenTextPrimary)
                         }
                     }
                 }
@@ -588,32 +590,35 @@ fun LibraryScreen(
                             .weight(1f)
                             .height(50.dp),
                         shape = RoundedCornerShape(25.dp),
-                        style = GlassEffectStyle.REGULAR,
+                        style = GlassEffectStyle.CLEAR,
                         isInteractive = true,
-                        tintAlpha = 0.06f,
-                        baseAlpha = 0.28f,
-                        borderAlpha = 0.14f,
-                        darkScrimAlpha = 0.36f,
+                        tintColor = Color.White,
+                        tintAlpha = 0.04f,
+                        baseAlpha = 0.18f,
+                        elevated = false,
+                        borderAlpha = 0.12f,
+                        darkScrimAlpha = 0f,
                         enableBlur = true,
                     ) {
                         TextField(
                             value = filterQuery,
                             onValueChange = { filterQuery = it },
                             singleLine = true,
+                            textStyle = MaterialTheme.typography.bodySmall.copy(shadow = AurenGlassTextShadow),
                             placeholder = {
                                 Text(
                                     "Filter ${effectiveTab.label.lowercase()}",
-                                    style = MaterialTheme.typography.bodySmall,
+                                    style = MaterialTheme.typography.bodySmall.copy(shadow = AurenGlassTextShadow),
                                     color = AurenTextMuted,
                                 )
                             },
                             leadingIcon = {
-                                Icon(Icons.Filled.Search, null, tint = AurenTextMuted, modifier = Modifier.size(18.dp))
+                                ShadowedGlassIcon(Icons.Filled.Search, null, tint = AurenTextMuted, modifier = Modifier.size(18.dp))
                             },
                             trailingIcon = {
                                 if (filterQuery.isNotEmpty()) {
                                     IconButton(onClick = { filterQuery = "" }) {
-                                        Icon(Icons.Filled.Close, stringResource(R.string.cd_clear_search), tint = AurenTextSecondary, modifier = Modifier.size(16.dp))
+                                        ShadowedGlassIcon(Icons.Filled.Close, stringResource(R.string.cd_clear_search), tint = AurenTextSecondary, modifier = Modifier.size(16.dp))
                                     }
                                 }
                             },

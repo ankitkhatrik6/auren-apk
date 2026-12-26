@@ -15,9 +15,11 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Icon
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.compositionLocalOf
@@ -37,6 +39,7 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Outline
+import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.asComposeRenderEffect
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -46,6 +49,7 @@ import androidx.compose.ui.graphics.layer.GraphicsLayer
 import androidx.compose.ui.graphics.layer.drawLayer
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.rememberGraphicsLayer
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onGloballyPositioned
@@ -497,7 +501,7 @@ fun GlassView(
             scaleY = interactiveScaleY
         }
         .then(
-            if (elevated) {
+            if (elevated && !(glassEffectStyle == GlassEffectStyle.CLEAR && darkScrimAlpha <= 0.001f)) {
                 Modifier.shadow(
                     elevation = 22.dp,
                     shape = shape,
@@ -752,8 +756,45 @@ fun LiquidGlassSurface(
 }
 
 /**
+ * Soft subtle drop shadow for white text over crystal-clear Liquid Glass so labels remain
+ * legible when bright or white album covers scroll underneath—without darkening the glass pane.
+ */
+val AurenGlassTextShadow: Shadow = Shadow(
+    color = Color(0x99000000),
+    offset = Offset(0f, 1.5f),
+    blurRadius = 6f,
+)
+
+/**
+ * Renders a Material [Icon] with a whisper-light dark backing shadow so white/light glyphs
+ * stay razor-sharp over bright artwork inside crystal-clear Liquid Glass surfaces.
+ */
+@Composable
+fun ShadowedGlassIcon(
+    imageVector: ImageVector,
+    contentDescription: String?,
+    tint: Color,
+    modifier: Modifier = Modifier,
+) {
+    Box(contentAlignment = Alignment.Center) {
+        Icon(
+            imageVector = imageVector,
+            contentDescription = null,
+            tint = Color.Black.copy(alpha = 0.42f),
+            modifier = modifier.offset(y = 1.dp),
+        )
+        Icon(
+            imageVector = imageVector,
+            contentDescription = contentDescription,
+            tint = tint,
+            modifier = modifier,
+        )
+    }
+}
+
+/**
  * Expo `GlassContainer` / Apple iOS 26 `UIGlassContainerEffect` layout group.
- * Visually unites adjacent circular or pill controls inside one seamless crystal-clear capsule.
+ * Matches the exact crystal-clear Journey pill optics (zero black scrim overlay).
  */
 @Composable
 fun GlassContainer(
@@ -763,7 +804,7 @@ fun GlassContainer(
     shape: Shape = CircleShape,
     isInteractive: Boolean = true,
     elevated: Boolean = false,
-    darkScrimAlpha: Float = 0.34f,
+    darkScrimAlpha: Float = 0f,
     contentPaddingHorizontal: Dp = 4.dp,
     contentPaddingVertical: Dp = 2.dp,
     content: @Composable RowScope.() -> Unit,
@@ -773,10 +814,11 @@ fun GlassContainer(
         shape = shape,
         glassEffectStyle = glassEffectStyle,
         isInteractive = isInteractive,
+        tintColor = Color.White,
         tintAlpha = 0.04f,
-        baseAlpha = 0.20f,
+        baseAlpha = 0.18f,
         elevated = elevated,
-        borderAlpha = 0.14f,
+        borderAlpha = 0.12f,
         darkScrimAlpha = darkScrimAlpha,
         contentAlignment = Alignment.Center,
     ) {

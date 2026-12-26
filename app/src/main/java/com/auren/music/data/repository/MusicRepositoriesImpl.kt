@@ -274,11 +274,8 @@ class MusicDiscoveryRepositoryImpl(
                 return@flow
             }
 
-            // Phase 2: Dynamic rotating enrichment — New Releases + Similar to Artist + Mood Mixes
-            val seedArtists = (recentTracks + favoriteTracks)
-                .map { it.artist.trim() }
-                .filter { it.isNotBlank() && !it.equals("Unknown Artist", ignoreCase = true) && !it.equals("Single", ignoreCase = true) }
-                .distinctBy { it.lowercase() }
+            // Phase 2: Dynamic rotating enrichment — New Releases + True Related-Artist Shelves + Mood Mixes
+            val seedCandidates = SimilarArtistRecommendationBuilder.extractSeedArtists(recentTracks + favoriteTracks)
 
             val moodPool = listOf(
                 Triple("mood_chill", "Chill & late night", "chill late night music"),
@@ -299,32 +296,20 @@ class MusicDiscoveryRepositoryImpl(
                 "fresh music releases this week",
             )
 
-            val extraSpecs = buildList<Triple<String, String, Pair<String, String>>> {
+            val pickedSeeds = buildList {
+                if (seedCandidates.isNotEmpty()) {
+                    add(seedCandidates[generation % seedCandidates.size] to ("similar_artist_primary" to "Similar to"))
+                }
+                if (seedCandidates.size >= 2) {
+                    add(seedCandidates[(generation + 1) % seedCandidates.size] to ("similar_artist_secondary" to "More like"))
+                }
+            }
+
+            val searchExtraSpecs = buildList<Triple<String, String, Pair<String, String>>> {
                 val nrQuery = newReleaseQueries[generation % newReleaseQueries.size]
                 add(Triple("new_releases_dynamic", "New releases", nrQuery to "Fresh albums & singles"))
 
-                if (seedArtists.isNotEmpty()) {
-                    val primaryArtist = seedArtists[generation % seedArtists.size]
-                    add(
-                        Triple(
-                            "similar_artist_primary",
-                            "Similar to $primaryArtist",
-                            "$primaryArtist similar artists songs" to "Based on your listening history",
-                        )
-                    )
-                }
-                if (seedArtists.size >= 2) {
-                    val secondaryArtist = seedArtists[(generation + 1) % seedArtists.size]
-                    add(
-                        Triple(
-                            "similar_artist_secondary",
-                            "More like $secondaryArtist",
-                            "$secondaryArtist radio mix" to "Inspired by your favorites & recents",
-                        )
-                    )
-                }
-
-                val targetMoodCount = if (seedArtists.size >= 2) 2 else 3
+                val targetMoodCount = if (pickedSeeds.size >= 2) 2 else 3
                 val startIdx = (generation * 2) % moodPool.size
                 for (offset in 0 until targetMoodCount) {
                     val (id, title, q) = moodPool[(startIdx + offset * 3) % moodPool.size]
@@ -332,8 +317,24 @@ class MusicDiscoveryRepositoryImpl(
                 }
             }
 
-            val fetchedExtras = coroutineScope {
-                extraSpecs.mapIndexed { idx, (id, title, queryAndSub) ->
+            val (similarSections, fetchedSearchExtras) = coroutineScope {
+                val similarDeferred = pickedSeeds.map { (seed, idAndPrefix) ->
+                    val (sectionId, prefix) = idAndPrefix
+                    async {
+                        buildSimilarArtistSection(
+                            innerTube = innerTube,
+                            sectionId = sectionId,
+                            title = "$prefix ${seed.name}",
+                            subtitle = if (prefix == "Similar to") {
+                                "Songs, albums & artists based on your listening"
+                            } else {
+                                "Fresh picks inspired by your favorites"
+                            },
+                            seed = seed,
+                        )
+                    }
+                }
+                val searchDeferred = searchExtraSpecs.map { (id, title, queryAndSub) ->
                     val (query, subtitle) = queryAndSub
                     async {
                         val page = kotlinx.coroutines.withTimeoutOrNull(5_500L) {
@@ -356,13 +357,18 @@ class MusicDiscoveryRepositoryImpl(
                             title = title,
                             subtitle = subtitle,
                             items = items,
-                            isListStyle = idx == 1 && !isNewReleases,
+                            isListStyle = false,
                         )
                     }
-                }.awaitAll().filterNotNull()
+                }
+                similarDeferred.awaitAll().filterNotNull() to searchDeferred.awaitAll().filterNotNull()
             }
 
-            // Place New Releases & Similar to Artist prominently near the top beneath Spotlight
+            val supersededSeeds = pickedSeeds
+                .map { SimilarArtistRecommendationBuilder.normalizeArtistName(it.first.name) }
+                .toSet()
+
+            // Place New Releases & balanced Similar/More Like carousels prominently beneath Spotlight
             val finalRemote = mutableListOf<HomeSection>()
             val finalTitles = HashSet<String>()
             recentSection.forEach { finalTitles.add(it.title.trim().lowercase()) }
@@ -372,14 +378,27 @@ class MusicDiscoveryRepositoryImpl(
             if (spotlight != null && finalTitles.add(spotlight.title.trim().lowercase())) {
                 finalRemote.add(spotlight)
             }
-            fetchedExtras.forEach { sec ->
+            // Order: New releases first (if present), then true Similar/More like shelves, then mood mixes
+            fetchedSearchExtras.firstOrNull { it.id == "new_releases_dynamic" }?.let { nr ->
+                if (finalTitles.add(nr.title.trim().lowercase())) {
+                    finalRemote.add(nr)
+                }
+            }
+            similarSections.forEach { sec ->
                 if (finalTitles.add(sec.title.trim().lowercase())) {
                     finalRemote.add(sec)
                 }
             }
-            baseRemote.filterNot { it.isSpotlight }.forEach { sec ->
+            fetchedSearchExtras.filterNot { it.id == "new_releases_dynamic" }.forEach { sec ->
                 if (finalTitles.add(sec.title.trim().lowercase())) {
                     finalRemote.add(sec)
+                }
+            }
+            baseRemote.filterNot { it.isSpotlight }.forEach { rawSec ->
+                val cleanSec = SimilarArtistRecommendationBuilder.sanitizeUpstreamSection(rawSec, supersededSeeds)
+                    ?: return@forEach
+                if (finalTitles.add(cleanSec.title.trim().lowercase())) {
+                    finalRemote.add(cleanSec)
                 }
             }
 
@@ -410,7 +429,7 @@ class MusicDiscoveryRepositoryImpl(
 
             if (finalRemote.isNotEmpty()) {
                 val snapshotForDisk = finalRemote.toList()
-                val tracksForDb = fetchedExtras.flatMap { s ->
+                val tracksForDb = (similarSections + fetchedSearchExtras).flatMap { s ->
                     s.items.mapNotNull { (it as? HomeCardItem.TrackItem)?.track }
                 }
                 cacheWriteScope.launch {
@@ -421,6 +440,118 @@ class MusicDiscoveryRepositoryImpl(
                 }
             }
         }.flowOn(Dispatchers.IO)
+
+    private suspend fun buildSimilarArtistSection(
+        innerTube: com.auren.music.domain.repository.MusicProvider,
+        sectionId: String,
+        title: String,
+        subtitle: String,
+        seed: SeedArtistCandidate,
+    ): HomeSection? {
+        // 1. Resolve the seed artist's real catalog ID (stored ID first, else strict artist-only search)
+        val resolvedId = seed.artistId?.takeIf { it.isNotBlank() && it != "unknown" }
+            ?: resolveArtistIdByName(innerTube, seed.name)
+
+        var seedDetail = resolvedId?.let { id ->
+            kotlinx.coroutines.withTimeoutOrNull(4_500L) {
+                innerTube.getArtist(id).getOrNull()
+            }
+        }
+        var effectiveSeedId = resolvedId
+
+        // If stored ID yielded no related artists, try resolving strictly by artist name
+        if (seedDetail == null || seedDetail.relatedArtists.isEmpty()) {
+            val searchedId = resolveArtistIdByName(innerTube, seed.name)
+            if (searchedId != null && searchedId != resolvedId) {
+                val retryDetail = kotlinx.coroutines.withTimeoutOrNull(4_500L) {
+                    innerTube.getArtist(searchedId).getOrNull()
+                }
+                if (retryDetail != null) {
+                    seedDetail = retryDetail
+                    effectiveSeedId = searchedId
+                }
+            }
+        }
+
+        // 2. Gather real related artists excluding the seed completely
+        val relatedArtists = seedDetail?.relatedArtists.orEmpty()
+            .filterNot { SimilarArtistRecommendationBuilder.isSeedArtist(it, seed.name, effectiveSeedId) }
+            .distinctBy { "${it.providerId}:${it.id}" }
+            .take(5)
+
+        // 3. Concurrently pull top songs & albums from the top 4 genuine related artists
+        val relatedDetails = coroutineScope {
+            relatedArtists.take(4).map { rel ->
+                async {
+                    kotlinx.coroutines.withTimeoutOrNull(4_500L) {
+                        innerTube.getArtist(rel.id).getOrNull()
+                    }
+                }
+            }.awaitAll().filterNotNull()
+        }
+
+        val gatheredTracks = mutableListOf<Track>()
+        val gatheredAlbums = mutableListOf<com.auren.music.domain.model.AlbumRef>()
+        // Round-robin across related artists so no single artist dominates the shelf
+        val maxTopTracks = relatedDetails.maxOfOrNull { it.topTracks.size } ?: 0
+        for (idx in 0 until maxTopTracks.coerceAtMost(3)) {
+            relatedDetails.forEach { detail ->
+                detail.topTracks.getOrNull(idx)?.let { gatheredTracks.add(it) }
+            }
+        }
+        val maxAlbums = relatedDetails.maxOfOrNull { (it.albums + it.singles).size } ?: 0
+        for (idx in 0 until maxAlbums.coerceAtMost(2)) {
+            relatedDetails.forEach { detail ->
+                (detail.albums + detail.singles).getOrNull(idx)?.let { gatheredAlbums.add(it) }
+            }
+        }
+
+        // 4. Sparse graph fallback: use /next track radio strictly filtered to exclude the seed artist
+        val sampleTrack = seed.sampleTrack ?: seedDetail?.topTracks?.firstOrNull()
+        if (gatheredTracks.size < 4 && sampleTrack != null) {
+            val radioTracks = kotlinx.coroutines.withTimeoutOrNull(4_000L) {
+                innerTube.getRelatedTracks(sampleTrack).getOrNull()
+            }.orEmpty()
+            gatheredTracks.addAll(radioTracks)
+        }
+
+        val mixedItems = SimilarArtistRecommendationBuilder.buildBalancedMix(
+            seedArtistName = seed.name,
+            seedArtistId = effectiveSeedId,
+            tracks = gatheredTracks,
+            albums = gatheredAlbums,
+            artists = relatedArtists,
+            maxTracks = 8,
+            maxAlbums = 4,
+            maxArtists = 4,
+        )
+        if (mixedItems.isEmpty()) return null
+        // Never emit an artist-only fallback shelf on Home
+        if (mixedItems.all { it is HomeCardItem.ArtistItem }) return null
+
+        return HomeSection(
+            id = sectionId,
+            title = title,
+            subtitle = subtitle,
+            items = mixedItems,
+            isListStyle = false,
+        )
+    }
+
+    private suspend fun resolveArtistIdByName(
+        innerTube: com.auren.music.domain.repository.MusicProvider,
+        artistName: String,
+    ): String? {
+        val page = kotlinx.coroutines.withTimeoutOrNull(4_000L) {
+            innerTube.search(artistName, SearchFilter.ARTISTS, null).getOrNull()
+        } ?: return null
+        val targetNorm = SimilarArtistRecommendationBuilder.normalizeArtistName(artistName)
+        return page.artists.firstOrNull {
+            SimilarArtistRecommendationBuilder.normalizeArtistName(it.name) == targetNorm
+        }?.id ?: page.artists.firstOrNull {
+            SimilarArtistRecommendationBuilder.matchesArtistCredit(it.name, artistName)
+        }?.id
+    }
 
     override suspend fun loadHomeFeed(forceRefresh: Boolean): Result<List<HomeSection>> =
         withContext(Dispatchers.IO) {

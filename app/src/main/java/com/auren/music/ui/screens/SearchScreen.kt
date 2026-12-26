@@ -70,7 +70,9 @@ import com.auren.music.ui.components.ErrorRetryBanner
 import com.auren.music.ui.components.GlassControlPill
 import com.auren.music.ui.components.GlassEffectStyle
 import com.auren.music.ui.components.LiquidGlassSurface
+import com.auren.music.ui.components.AurenGlassTextShadow
 import com.auren.music.ui.components.LocalLiquidGlassBackdrop
+import com.auren.music.ui.components.ShadowedGlassIcon
 import com.auren.music.ui.components.liquidGlassBackdropSource
 import com.auren.music.ui.components.rememberLiquidGlassBackdropState
 import com.auren.music.ui.components.SkeletonTrackList
@@ -441,22 +443,24 @@ fun SearchScreen(
                             .fillMaxWidth()
                             .height(54.dp),
                         shape = RoundedCornerShape(27.dp),
-                        style = GlassEffectStyle.REGULAR,
+                        style = GlassEffectStyle.CLEAR,
                         isInteractive = true,
-                        tintAlpha = 0.06f,
-                        baseAlpha = 0.28f,
-                        elevated = true,
-                        borderAlpha = 0.14f,
-                        darkScrimAlpha = 0.36f,
+                        tintColor = Color.White,
+                        tintAlpha = 0.04f,
+                        baseAlpha = 0.18f,
+                        elevated = false,
+                        borderAlpha = 0.12f,
+                        darkScrimAlpha = 0f,
                     ) {
                         TextField(
                             value = state.query,
                             onValueChange = onQueryChange,
+                            textStyle = MaterialTheme.typography.bodyMedium.copy(shadow = AurenGlassTextShadow),
                             placeholder = {
                                 Text(
                                     stringResource(R.string.search_placeholder),
                                     color = AurenTextMuted,
-                                    style = MaterialTheme.typography.bodyMedium,
+                                    style = MaterialTheme.typography.bodyMedium.copy(shadow = AurenGlassTextShadow),
                                 )
                             },
                             singleLine = true,
@@ -468,10 +472,10 @@ fun SearchScreen(
                                             onClearSearch()
                                         },
                                     ) {
-                                        Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.cd_back), tint = AurenTextPrimary)
+                                        ShadowedGlassIcon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.cd_back), tint = AurenTextPrimary)
                                     }
                                 } else {
-                                    Icon(Icons.Filled.Search, contentDescription = null, tint = extras.adaptive.vibrant)
+                                    ShadowedGlassIcon(Icons.Filled.Search, contentDescription = null, tint = extras.adaptive.vibrant)
                                 }
                             },
                             trailingIcon = {
@@ -480,7 +484,7 @@ fun SearchScreen(
                                         onClick = onClearSearch,
                                         modifier = Modifier.testTag("search_clear_button"),
                                     ) {
-                                        Icon(Icons.Filled.Close, stringResource(R.string.cd_clear_search), tint = AurenTextSecondary)
+                                        ShadowedGlassIcon(Icons.Filled.Close, stringResource(R.string.cd_clear_search), tint = AurenTextSecondary)
                                     }
                                 }
                             },

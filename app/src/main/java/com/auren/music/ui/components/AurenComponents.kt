@@ -456,7 +456,7 @@ fun FloatingBottomChrome(
             )
         }
 
-        // Exact 4-Tab Floating Apple iOS 26 Crystal-Clear Smoked Liquid Glass Navigation Dock
+        // Exact 4-Tab Floating Apple iOS 26 Crystal-Clear Liquid Glass Navigation Dock (matches Journey pill)
         GlassView(
             modifier = Modifier
                 .fillMaxWidth()
@@ -465,11 +465,12 @@ fun FloatingBottomChrome(
             shape = RoundedCornerShape(32.dp),
             glassEffectStyle = GlassEffectStyle.CLEAR,
             isInteractive = true,
+            tintColor = Color.White,
             tintAlpha = 0.04f,
-            baseAlpha = 0.20f,
-            elevated = true,
+            baseAlpha = 0.18f,
+            elevated = false,
             borderAlpha = 0.12f,
-            darkScrimAlpha = 0.44f,
+            darkScrimAlpha = 0f,
         ) {
             val destinations = TopDestination.entries
             val selectedIndex = destinations.indexOf(selectedDestination).coerceAtLeast(0)
@@ -519,12 +520,12 @@ fun FloatingBottomChrome(
                     destinations.forEach { dest ->
                         val selected = dest == selectedDestination
                         val iconColor by animateColorAsState(
-                            targetValue = if (selected) AurenTextPrimary else AurenTextSecondary,
+                            targetValue = if (selected) Color.White else Color.White.copy(alpha = 0.92f),
                             animationSpec = tween(AurenMotion.NavTransitionMs),
                             label = "nav_icon",
                         )
                         val labelColor by animateColorAsState(
-                            targetValue = if (selected) AurenTextPrimary else AurenTextMuted,
+                            targetValue = if (selected) Color.White else Color.White.copy(alpha = 0.92f),
                             animationSpec = tween(AurenMotion.NavTransitionMs),
                             label = "nav_label",
                         )
@@ -554,7 +555,7 @@ fun FloatingBottomChrome(
                                 horizontalAlignment = Alignment.CenterHorizontally,
                                 verticalArrangement = Arrangement.Center,
                             ) {
-                                Icon(
+                                ShadowedGlassIcon(
                                     imageVector = if (selected) dest.selectedIcon else dest.unselectedIcon,
                                     contentDescription = stringResource(dest.labelRes),
                                     tint = if (selected) extras.adaptive.vibrant else iconColor,
@@ -565,6 +566,7 @@ fun FloatingBottomChrome(
                                     text = stringResource(dest.labelRes),
                                     style = MaterialTheme.typography.labelSmall.copy(
                                         fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                                        shadow = AurenGlassTextShadow,
                                     ),
                                     color = labelColor,
                                     maxLines = 1,
@@ -651,14 +653,19 @@ fun AurenMiniPlayerBar(
                 ) {
                     Text(
                         text = title,
-                        style = MaterialTheme.typography.titleMedium.copy(fontSize = 14.sp),
+                        style = MaterialTheme.typography.titleMedium.copy(
+                            fontSize = 14.sp,
+                            shadow = AurenGlassTextShadow,
+                        ),
                         color = AurenTextPrimary,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
                     Text(
                         text = subtitle,
-                        style = MaterialTheme.typography.bodySmall,
+                        style = MaterialTheme.typography.bodySmall.copy(
+                            shadow = AurenGlassTextShadow,
+                        ),
                         color = if (isNoticeWarning) extras.warning else AurenTextSecondary,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
@@ -686,7 +693,7 @@ fun AurenMiniPlayerBar(
                         onClick = onTogglePlayPause,
                         modifier = Modifier.testTag("mini_play_pause"),
                     ) {
-                        Icon(
+                        ShadowedGlassIcon(
                             imageVector = if (isPlaying) Icons.Filled.Pause else Icons.Filled.PlayArrow,
                             contentDescription = stringResource(
                                 if (isPlaying) R.string.cd_pause else R.string.cd_play
@@ -700,7 +707,7 @@ fun AurenMiniPlayerBar(
                     onClick = onOpenQueue,
                     modifier = Modifier.testTag("mini_queue"),
                 ) {
-                    Icon(
+                    ShadowedGlassIcon(
                         imageVector = Icons.AutoMirrored.Filled.QueueMusic,
                         contentDescription = stringResource(R.string.cd_queue),
                         tint = AurenTextSecondary,
@@ -777,11 +784,12 @@ fun AurenMiniPlayerBar(
                 shape = RoundedCornerShape(32.dp),
                 glassEffectStyle = GlassEffectStyle.CLEAR,
                 isInteractive = true,
+                tintColor = Color.White,
                 tintAlpha = 0.04f,
-                baseAlpha = 0.20f,
-                elevated = true,
+                baseAlpha = 0.18f,
+                elevated = false,
                 borderAlpha = 0.12f,
-                darkScrimAlpha = 0.44f,
+                darkScrimAlpha = 0f,
                 enableBlur = enableBlur,
             ) {
                 innerContent()
@@ -793,12 +801,12 @@ fun AurenMiniPlayerBar(
                 shape = RoundedCornerShape(30.dp),
                 glassEffectStyle = GlassEffectStyle.CLEAR,
                 isInteractive = true,
-                tintColor = accentColor,
-                tintAlpha = 0.08f,
-                baseAlpha = 0.20f,
-                elevated = true,
+                tintColor = Color.White,
+                tintAlpha = 0.04f,
+                baseAlpha = 0.18f,
+                elevated = false,
                 borderAlpha = 0.12f,
-                darkScrimAlpha = 0.44f,
+                darkScrimAlpha = 0f,
                 enableBlur = enableBlur,
             ) {
                 innerContent()
@@ -810,11 +818,12 @@ fun AurenMiniPlayerBar(
                 shape = CircleShape,
                 glassEffectStyle = GlassEffectStyle.CLEAR,
                 isInteractive = true,
+                tintColor = Color.White,
                 tintAlpha = 0.04f,
-                baseAlpha = 0.20f,
-                elevated = true,
+                baseAlpha = 0.18f,
+                elevated = false,
                 borderAlpha = 0.12f,
-                darkScrimAlpha = 0.44f,
+                darkScrimAlpha = 0f,
                 enableBlur = enableBlur,
             ) {
                 innerContent()
