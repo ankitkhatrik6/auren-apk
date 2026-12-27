@@ -9,7 +9,7 @@
 
 **More than a music player: every journey gets its own soundtrack.**
 
-[**Journey**](#auren-journey) · [**Features**](#features) · [**Architecture**](#architecture) · [**Build**](#getting-started) · [**Releases**](#signed-releases) · [**Contributing**](#contributing)
+[**Journey**](#auren-journey) · [**Dynamic UI**](#dynamic-interface) · [**Features**](#features) · [**Architecture**](#architecture) · [**Build**](#getting-started) · [**Releases**](#signed-releases) · [**Contributing**](#contributing)
 
 </div>
 
@@ -43,6 +43,20 @@ flowchart LR
 - **Plan:** pick a destination and follow the route with foreground location tracking.
 - **Listen:** get a song mix created for the trip.
 - **Keep:** save the mix, and keep journey memories alongside the music.
+
+## Dynamic interface
+
+**The app takes on the colours of what you are playing.** AUREN reads the colour of each song's cover art and restyles the interface to match, so every track has its own atmosphere.
+
+```mermaid
+flowchart LR
+    A["Song plays"] --> B["Cover art loaded"] --> C["Colours taken from the artwork"] --> D["Interface restyled"]
+    D -. "next song" .-> A
+```
+
+- **Artwork-led:** colours follow the cover of the current song.
+- **Always changing:** a new track brings a new look.
+- **Still focused:** built on a dark visual system with adaptive presentation.
 
 ## Features
 
@@ -115,7 +129,7 @@ Turns a trip into a song mix you can save. [See how it works](#auren-journey).
 <img src="https://api.iconify.design/lucide/palette.svg?color=%237F52FF" width="28" height="28" alt="">
 
 **Coherent design**
-Artwork-led colors, adaptive presentation, and a focused dark visual system.
+A dynamic interface that follows your cover art. [See how it works](#dynamic-interface).
 
 </td>
 </tr>
