@@ -1,0 +1,655 @@
+# AUREN — Complete YouTube Music InnerTube Streaming Implementation
+
+## ROLE
+
+Act as a senior Android/Kotlin engineer, reverse-engineering researcher, open-source integration specialist, and music streaming architecture engineer.
+
+Your responsibility is to complete the existing AUREN Android application by implementing a fully functional, reliable YouTube Music streaming system using InnerTube.
+
+This is an implementation task, NOT a tutorial, code review, or recommendation-only task.
+
+You must inspect the existing project, research the reference implementations, implement the missing functionality, integrate everything into AUREN, commit the changes, push them to GitHub, and execute the build/release workflow on GitHub Actions.
+
+Do not stop after producing an implementation plan.
+
+---
+
+# PART 1 — PROJECT AND REPOSITORY
+
+Main project:
+
+https://github.com/ankitkhatrik6/AUREN
+
+Reference implementations:
+
+1. https://github.com/rajendra7169/blazify
+2. https://github.com/MetrolistGroup/Metrolist
+
+Additional reference repositories:
+
+3. https://github.com/MetrolistGroup/innertubex
+4. https://github.com/MetrolistGroup/quackjs
+
+Study all four repositories, prioritizing their actual source code, recent commits, architecture, dependencies, playback implementation, and relevant documentation.
+
+Do not rely exclusively on README files.
+
+## Reference implementation objectives
+
+### Blazify
+
+Investigate:
+
+- BlazifyExtractor.
+- PoToken generation and integration.
+- YouTube signature deobfuscation.
+- Audio stream extraction.
+- InnerTube client configuration.
+- Playback URL resolution.
+- Media3 integration.
+- Error handling and playback recovery.
+- Relevant dependency versions.
+
+Understand which components Blazify inherited from Metrolist and which components it implemented independently.
+
+### Metrolist
+
+Investigate:
+
+- InnerTube API architecture.
+- Player endpoint implementation.
+- Client profiles and context configuration.
+- Video and audio stream extraction.
+- PoToken integration.
+- BotGuard attestation.
+- Signature and throttling transformations.
+- HLS and SABR handling.
+- Audio format selection.
+- Stream URL expiration.
+- Playback resource management.
+- Media3/ExoPlayer integration.
+- Playback queue and preloading.
+- Failure recovery.
+
+### InnerTubeX
+
+Investigate whether its current version can be integrated into AUREN as the primary InnerTube client.
+
+Evaluate:
+
+- Compatibility with AUREN's Android configuration.
+- Kotlin/JVM requirements.
+- Dependency compatibility.
+- Available API methods.
+- Player response handling.
+- Search, browse and continuation support.
+- Playback stream extraction.
+- Maintenance and dependency stability.
+
+Prefer a maintained upstream implementation over maintaining a fragile custom InnerTube implementation if it can be integrated cleanly.
+
+### QuackJS
+
+Investigate its implementation of:
+
+- Player signature transformation.
+- n-parameter transformation.
+- Faraday hints.
+- Kotlin compatibility.
+- Integration with InnerTubeX.
+
+Do not confuse signature transformation with PoToken attestation. They are separate responsibilities.
+
+---
+
+# PART 2 — INSPECT EXISTING AUREN ARCHITECTURE
+
+Before changing anything, inspect the entire project.
+
+Pay particular attention to:
+
+app/src/main/java/com/auren/music/data/provider/innertube/InnerTubeProvider.kt
+
+app/src/main/java/com/auren/music/data/provider/innertube/InnerTubeParser.kt
+
+app/src/main/java/com/auren/music/data/provider/ProviderRegistry.kt
+
+app/src/main/java/com/auren/music/playback/AurenPlaybackService.kt
+
+app/src/main/java/com/auren/music/playback/AurenPlayerController.kt
+
+Also inspect:
+
+- MusicProvider interface.
+- ResolvedStream model.
+- Track model.
+- Repository implementations.
+- Dependency injection.
+- Application container.
+- Media3 configuration.
+- Audio service.
+- Notification and media session.
+- Queue management.
+- Player UI.
+- Search and discovery.
+- Existing settings and diagnostics.
+- Gradle version catalog and dependency declarations.
+- Existing GitHub Actions workflows.
+
+Map how data travels from search to track selection, stream resolution, ExoPlayer, notification controls and queue management.
+
+Identify all existing broken, incomplete or disconnected components.
+
+Do not blindly replace existing architecture.
+
+Preserve existing functionality and AUREN's visual identity.
+
+---
+
+# PART 3 — COMPLETE INNERTUBE CLIENT
+
+Implement a reliable InnerTube integration.
+
+The application should support:
+
+1. YouTube Music search.
+2. Search suggestions.
+3. Home recommendations.
+4. Charts.
+5. Artist pages.
+6. Album pages.
+7. Playlist pages.
+8. Related tracks.
+9. Queue continuation.
+10. Track metadata.
+11. Album artwork.
+12. Track duration.
+13. Artist information.
+14. Audio playback.
+
+Investigate current supported client profiles rather than relying on outdated hardcoded client versions.
+
+Implement an organized client configuration system.
+
+Each client profile should define the appropriate:
+
+- Client name.
+- Client version.
+- Platform information.
+- User agent.
+- Locale.
+- Country.
+- Device configuration.
+- Request headers.
+- Authentication requirements.
+- Attestation requirements.
+
+Use the appropriate client for each operation.
+
+Do not assume one client works for every endpoint.
+
+Support graceful client fallback where appropriate.
+
+Avoid excessive retries and rate-limit abuse.
+
+---
+
+# PART 4 — PO TOKEN AND BOTGUARD
+
+This is one of the most important parts of the implementation.
+
+Investigate the actual approaches used by Blazify and Metrolist.
+
+Determine whether BlazifyExtractor, InnerTubeX, or another maintained implementation provides the appropriate integration.
+
+Implement a modular attestation/token provider.
+
+Responsibilities:
+
+- Visitor data handling.
+- BotGuard attestation where supported.
+- PoToken acquisition.
+- PoToken caching.
+- Token expiration management.
+- Token refresh.
+- Client-specific token association.
+- Request-specific token injection.
+- Failure diagnostics.
+
+Requirements:
+
+- Never hardcode tokens.
+- Never commit credentials.
+- Never expose tokens in logs.
+- Never reuse expired tokens.
+- Do not assume tokens are universally interchangeable.
+- Keep attestation separate from stream parsing.
+- Do not silently claim attestation succeeded when it did not.
+
+Respect platform access controls and applicable terms. Do not bypass DRM, account restrictions or protected content controls.
+
+If a particular attestation flow cannot be implemented reliably, isolate it behind an interface and document the exact limitation.
+
+Do not leave the entire streaming implementation incomplete because one optional client profile requires attestation.
+
+---
+
+# PART 5 — COMPLETE AUDIO STREAM EXTRACTION
+
+Implement proper playback stream resolution.
+
+Investigate and implement supported handling for:
+
+- Direct audio URLs.
+- Adaptive formats.
+- Audio MIME types.
+- Audio codecs.
+- Bitrate selection.
+- Audio quality selection.
+- SignatureCipher responses.
+- Cipher parameters.
+- Signature transformation.
+- n-parameter transformation.
+- Expiring URLs.
+- HLS manifests.
+- Supported SABR responses.
+- Client-specific playback responses.
+
+Do not assume every response contains a direct URL.
+
+Do not select a format solely because it has the highest bitrate.
+
+Implement intelligent format selection based on:
+
+- Codec support.
+- Available bitrate.
+- Requested quality.
+- Device compatibility.
+- Stream type.
+- Manifest support.
+- Playback reliability.
+
+Support AAC, Opus and other formats supported by the configured Android playback stack.
+
+When a format cannot be resolved or played, select another valid format.
+
+Never return an invalid URL as a playable stream.
+
+---
+
+# PART 6 — SMOOTH MEDIA3 EXOPLAYER INTEGRATION
+
+Make AUREN's playback engine reliable.
+
+Implement or improve:
+
+- Correct MediaItem construction.
+- Appropriate MediaSource selection.
+- OkHttp-backed network data sources.
+- Connection reuse.
+- Buffer management.
+- Audio format compatibility.
+- Playback preparation.
+- Playback state synchronization.
+- Audio focus.
+- Background playback.
+- Media session.
+- Lock-screen controls.
+- Notification controls.
+- Queue management.
+- Next and previous track.
+- Seek.
+- Repeat.
+- Shuffle.
+- Gapless playback where supported.
+
+## Preloading
+
+Implement intelligent next-track preparation.
+
+Requirements:
+
+- Resolve the next track before the current track ends.
+- Avoid resolving the same track repeatedly.
+- Cancel obsolete resolution requests.
+- Do not block the current playback.
+- Respect network limitations.
+- Avoid excessive memory consumption.
+
+## Automatic recovery
+
+If playback fails:
+
+1. Identify the error.
+2. Determine whether the URL has expired.
+3. Re-resolve the stream if necessary.
+4. Try another supported format or client when appropriate.
+5. Reinitialize playback without losing queue state.
+6. Continue playback if recovery succeeds.
+
+Do not enter infinite retry loops.
+
+---
+
+# PART 7 — STREAM CACHING
+
+Implement a lightweight caching layer.
+
+Cache:
+
+- Track metadata.
+- Resolved stream information.
+- URL expiration timestamps.
+- Client configuration.
+- Relevant attestation state.
+- Track resolution results.
+
+Use appropriate expiration policies.
+
+Never assume a cached stream URL remains valid indefinitely.
+
+Do not persist temporary tokens as permanent credentials.
+
+Avoid unauthorized permanent copies of protected streaming media.
+
+---
+
+# PART 8 — PLAYER AND QUEUE INTEGRATION
+
+Ensure the existing AUREN UI works with the new streaming architecture.
+
+Preserve:
+
+- Existing Home screen.
+- Search.
+- Album pages.
+- Artist pages.
+- Playlist pages.
+- Mini player.
+- Full player.
+- Queue.
+- Library.
+- Favorites.
+- History.
+- Lyrics.
+- Background playback.
+
+Fix any disconnected player states.
+
+The following must work:
+
+- Selecting a song starts playback.
+- Selecting an album can populate the queue.
+- Selecting a playlist can populate the queue.
+- Next and previous work.
+- Queue survives temporary network failures.
+- Track information updates correctly.
+- Artwork remains synchronized with the current track.
+- Lyrics follow the currently playing track.
+- Notification controls remain functional.
+
+Do not redesign the UI unnecessarily.
+
+---
+
+# PART 9 — RELIABILITY AND DIAGNOSTICS
+
+Introduce structured error handling.
+
+Include categories such as:
+
+- NETWORK_ERROR
+- RATE_LIMITED
+- AUTH_REQUIRED
+- BOTGUARD_REQUIRED
+- POTOKEN_REQUIRED
+- PLAYABILITY_RESTRICTED
+- SIGNATURE_TRANSFORM_FAILED
+- STREAM_UNAVAILABLE
+- MANIFEST_UNSUPPORTED
+- EXPIRED_STREAM
+- FORMAT_UNSUPPORTED
+- PLAYER_INITIALIZATION_FAILED
+- UNKNOWN_ERROR
+
+Create useful diagnostics in the existing settings/debugging area.
+
+Include:
+
+- Selected client profile.
+- Request endpoint category.
+- Response status.
+- Playability status.
+- Selected audio format.
+- Codec.
+- Bitrate.
+- Stream type.
+- Resolution duration.
+- Playback failure reason.
+- Recovery attempts.
+
+Never include sensitive tokens, cookies or authorization headers in diagnostics.
+
+---
+
+# PART 10 — TESTING
+
+Write unit tests using mocked HTTP responses and deterministic fixtures.
+
+Test:
+
+1. Search.
+2. Suggestions.
+3. Home feed.
+4. Artist parsing.
+5. Album parsing.
+6. Playlist parsing.
+7. Player response parsing.
+8. Direct audio URLs.
+9. Ciphered formats.
+10. Signature transformation integration.
+11. n-parameter transformation integration.
+12. Missing attestation.
+13. Expired URLs.
+14. Unsupported formats.
+15. HTTP 403.
+16. HTTP 429.
+17. Network disconnection.
+18. Stream re-resolution.
+19. Queue continuation.
+20. Automatic recovery.
+
+Keep live YouTube tests separate from ordinary CI tests.
+
+Live tests must be opt-in and must not require personal credentials in GitHub Actions.
+
+A successful player response is not proof of successful audio playback. Clearly distinguish parser tests, mocked playback tests and actual device playback verification.
+
+---
+
+# PART 11 — DEPENDENCIES AND LICENSING
+
+Prefer maintained upstream libraries where compatible.
+
+Avoid unnecessary dependencies.
+
+Before importing code or libraries from the reference repositories:
+
+- Inspect their licenses.
+- Inspect dependency transitive licenses.
+- Check compatibility with AUREN's existing license.
+- Preserve copyright notices.
+- Preserve required attribution.
+- Include applicable LICENSE and NOTICE files.
+- Comply with GPL-3.0 obligations where applicable.
+
+Do not copy large sections of source code without understanding their architecture and licensing requirements.
+
+Keep dependencies version-pinned and reproducible.
+
+Avoid unnecessary backend services.
+
+AUREN should remain primarily an Android application.
+
+---
+
+# PART 12 — IMPORTANT: LOCAL MACHINE RESTRICTIONS
+
+My laptop has limited hardware resources.
+
+THIS IS A STRICT REQUIREMENT.
+
+DO NOT RUN ANY OF THE FOLLOWING LOCALLY:
+
+- ./gradlew
+- gradle build
+- gradle test
+- gradle assemble
+- Gradle daemon.
+- Gradle wrapper downloads.
+- Kotlin compilation.
+- Android builds.
+- Android Studio.
+- Emulator.
+- Heavy static analysis.
+- Dependency resolution that triggers a Gradle build.
+- Any resource-intensive compilation task.
+
+Do not start or stop Gradle daemons.
+
+Do not modify my system configuration to increase build performance.
+
+You may perform lightweight source-code inspection, editing, Git operations and configuration checks.
+
+All actual compilation, tests and APK generation must happen on GitHub Actions.
+
+---
+
+# PART 13 — GITHUB ACTIONS BUILD AND RELEASE
+
+Repository:
+
+https://github.com/ankitkhatrik6/AUREN
+
+Inspect the existing workflow:
+
+.github/workflows/android-ci.yml
+
+It already has a workflow_dispatch trigger and an Android CI/debug release pipeline.
+
+Improve the existing workflow rather than creating conflicting duplicate pipelines.
+
+Requirements:
+
+1. Use GitHub-hosted Ubuntu runners.
+2. Install the appropriate JDK.
+3. Configure Gradle caching.
+4. Run unit tests.
+5. Build the Android APK.
+6. Produce a release artifact.
+7. Publish the APK to GitHub Releases.
+8. Preserve useful build logs.
+9. Fail clearly when compilation or tests fail.
+10. Upload artifacts even when a later release step fails, where appropriate.
+
+Create or improve a manual workflow_dispatch release process.
+
+Support an appropriate release version/tag.
+
+If release signing is configured, use GitHub Actions secrets.
+
+Never commit signing keys, passwords or credentials.
+
+If signing is not configured, clearly distinguish an unsigned debug APK from a signed production release. Do not falsely label a debug build as a production release.
+
+Do not put secrets into workflow logs.
+
+---
+
+# PART 14 — COMMIT AND PUSH
+
+Once the implementation is complete:
+
+1. Review all modified files.
+2. Check for accidental credential exposure.
+3. Check licensing and notices.
+4. Check the Git diff.
+5. Ensure no unrelated project files were deleted.
+6. Commit the implementation.
+7. Push to the existing AUREN GitHub repository.
+
+Use the existing main branch unless a safer branch strategy is needed.
+
+Do not force-push.
+
+Do not overwrite unrelated changes.
+
+Use meaningful commit messages.
+
+If GitHub authentication is unavailable, do not pretend the push succeeded. Report the exact blocker.
+
+---
+
+# PART 15 — RUN BUILD IN GITHUB, NOT LOCALLY
+
+After pushing:
+
+1. Trigger the GitHub Actions workflow using GitHub's workflow_dispatch mechanism.
+2. Wait for the workflow to complete.
+3. Inspect the workflow status.
+4. Inspect test results.
+5. Inspect compilation errors.
+6. Fix source-level issues if the workflow fails.
+7. Push corrections.
+8. Rerun the workflow.
+9. Confirm the final APK artifact or GitHub Release asset exists.
+10. Provide the exact GitHub Actions run URL and release URL.
+
+Never run a local Gradle build to diagnose a CI failure.
+
+Use GitHub Actions logs to diagnose failures.
+
+Continue until the cloud build succeeds or an external blocker prevents completion.
+
+---
+
+# PART 16 — FINAL REPORT
+
+When finished, provide:
+
+1. Root cause of the original InnerTube streaming failures.
+2. Reference repositories and implementations studied.
+3. New streaming architecture.
+4. InnerTube client implementation details.
+5. PoToken/BotGuard integration status.
+6. Signature and n-parameter handling status.
+7. Audio format and manifest support.
+8. Media3 improvements.
+9. Queue and recovery improvements.
+10. New dependencies.
+11. Modified files.
+12. New files.
+13. Tests added.
+14. Git commit hash.
+15. GitHub push status.
+16. GitHub Actions workflow result.
+17. APK download/release link.
+18. Remaining limitations, if any.
+
+Clearly distinguish implemented features from features that remain unsupported.
+
+# FINAL EXECUTION INSTRUCTION
+
+Do not stop at analysis.
+
+Do not just explain what should be changed.
+
+Do not produce pseudocode instead of implementation.
+
+Work directly in the existing AUREN repository.
+
+Use Blazify and Metrolist as technical references, not as reasons to blindly replace AUREN's architecture.
+
+Implement the complete, maintainable InnerTube streaming integration, preserve AUREN's existing functionality, push the changes to GitHub, and use GitHub Actions exclusively for builds and releases.
+
+Remember: ZERO LOCAL GRADLE BUILDS. ZERO LOCAL GRADLE DAEMONS. ALL BUILDS MUST RUN IN GITHUB ACTIONS.

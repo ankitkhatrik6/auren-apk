@@ -1,6 +1,0 @@
-{
-  "name": "AUREN",
-  "description": "Local-first Android music player with InnerTube discovery, local audio playback, synced lyrics, and crimson design.",
-  "requestFramePermissions": [],
-  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
-}
