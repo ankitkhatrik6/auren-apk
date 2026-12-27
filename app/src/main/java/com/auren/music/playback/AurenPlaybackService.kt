@@ -12,6 +12,7 @@ import androidx.media3.common.C
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.DefaultDataSource
+import androidx.media3.datasource.ResolvingDataSource
 import androidx.media3.datasource.okhttp.OkHttpDataSource
 import androidx.media3.datasource.DataSourceBitmapLoader
 import androidx.media3.exoplayer.ExoPlayer
@@ -92,7 +93,26 @@ class AurenPlaybackService : MediaSessionService() {
         val app = application as AurenApplication
         val okHttpFactory = OkHttpDataSource.Factory(app.container.httpClient)
             .setUserAgent("Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 Chrome/133.0.0.0 Mobile Safari/537.36")
-        val dataSourceFactory = DefaultDataSource.Factory(this, okHttpFactory)
+        val baseDataSourceFactory = DefaultDataSource.Factory(this, okHttpFactory)
+        val dataSourceFactory = ResolvingDataSource.Factory(baseDataSourceFactory) { dataSpec ->
+            val key = dataSpec.key.orEmpty()
+            if (!key.startsWith("auren-http-headers:")) {
+                dataSpec
+            } else {
+                val encoded = key.removePrefix("auren-http-headers:")
+                val headers = runCatching {
+                    android.util.Base64.decode(encoded, android.util.Base64.DEFAULT)
+                        .toString(Charsets.UTF_8)
+                        .lineSequence()
+                        .mapNotNull { line ->
+                            val split = line.indexOf(':')
+                            if (split <= 0) null else line.substring(0, split) to line.substring(split + 1)
+                        }
+                        .toMap()
+                }.getOrDefault(emptyMap())
+                dataSpec.buildUpon().setHttpRequestHeaders(headers).build()
+            }
+        }
         val mediaSourceFactory = DefaultMediaSourceFactory(dataSourceFactory)
 
         val audioAttrs = AudioAttributes.Builder()

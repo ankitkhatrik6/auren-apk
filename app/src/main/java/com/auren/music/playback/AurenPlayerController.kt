@@ -473,7 +473,7 @@ class AurenPlayerController(
                 ctrl = ctrl,
                 queue = _state.value.queue,
                 startIndex = index,
-                resolvedOverride = mapOf(track.compositeKey to (localUri to null)),
+                resolvedOverride = mapOf(track.compositeKey to ResolvedMediaOverride(localUri, null, emptyMap())),
                 forceRebuild = rebuildTimeline,
                 autoPlay = autoPlay,
                 startPositionMs = safeStartMs,
@@ -544,7 +544,11 @@ class AurenPlayerController(
                             ctrl = controller,
                             queue = _state.value.queue,
                             startIndex = index,
-                            resolvedOverride = mapOf(track.compositeKey to (Uri.parse(resolved.uri) to resolved.mimeType)),
+                            resolvedOverride = mapOf(
+                                track.compositeKey to ResolvedMediaOverride(
+                                    Uri.parse(resolved.uri), resolved.mimeType, resolved.headers,
+                                ),
+                            ),
                             forceRebuild = forceRebuild,
                             autoPlay = autoPlay,
                             startPositionMs = startPositionMs,
@@ -604,7 +608,7 @@ class AurenPlayerController(
         ctrl: MediaController,
         queue: List<QueueItem>,
         startIndex: Int,
-        resolvedOverride: Map<String, Pair<Uri, String?>> = emptyMap(),
+        resolvedOverride: Map<String, ResolvedMediaOverride> = emptyMap(),
         forceRebuild: Boolean = false,
         autoPlay: Boolean = true,
         startPositionMs: Long = 0L,
@@ -622,7 +626,7 @@ class AurenPlayerController(
         if (timelineMatches && startIndex in 0 until ctrl.mediaItemCount && targetTrack != null) {
             val override = resolvedOverride[targetTrack.compositeKey]
             if (override != null) {
-                val updated = buildMediaItem(targetTrack, override.first, override.second)
+                val updated = buildMediaItem(targetTrack, override.uri, override.mimeType, httpHeaders = override.headers)
                 ctrl.replaceMediaItem(startIndex, updated)
             }
             if (ctrl.currentMediaItemIndex != startIndex || override != null) {
@@ -635,7 +639,7 @@ class AurenPlayerController(
                 val tr = q.track
                 val override = resolvedOverride[tr.compositeKey]
                 when {
-                    override != null -> buildMediaItem(tr, override.first, override.second)
+                    override != null -> buildMediaItem(tr, override.uri, override.mimeType, httpHeaders = override.headers)
                     tr.providerId == ProviderId.LOCAL && !tr.localUri.isNullOrBlank() ->
                         buildMediaItem(tr, Uri.parse(tr.localUri), null)
                     else -> buildMediaItem(
@@ -658,6 +662,7 @@ class AurenPlayerController(
         uri: Uri,
         mimeType: String?,
         artistOverride: String? = null,
+        httpHeaders: Map<String, String> = emptyMap(),
     ): MediaItem {
         val displayArtist = artistOverride?.takeIf { it.isNotBlank() } ?: track.artist
         val normalizedArt = com.auren.music.domain.model.ArtworkUrlNormalizer.normalize(track.artworkUrl, sizePx = 544)
@@ -676,13 +681,29 @@ class AurenPlayerController(
             )
         }
         val metadata = metadataBuilder.build()
+        val headerKey = httpHeaders.entries
+            .sortedBy { it.key.lowercase() }
+            .joinToString("\n") { "${it.key}:${it.value}" }
+            .takeIf { it.isNotEmpty() }
+            ?.let {
+                "auren-http-headers:" + android.util.Base64.encodeToString(
+                    it.toByteArray(Charsets.UTF_8), android.util.Base64.NO_WRAP,
+                )
+            }
         return MediaItem.Builder()
             .setMediaId(track.compositeKey)
             .setUri(uri)
             .setMimeType(mimeType)
             .setMediaMetadata(metadata)
+            .apply { headerKey?.let(::setCustomCacheKey) }
             .build()
     }
+
+    private data class ResolvedMediaOverride(
+        val uri: Uri,
+        val mimeType: String?,
+        val headers: Map<String, String>,
+    )
 
     fun retryCurrentTrack() {
         val idx = _state.value.currentIndex
