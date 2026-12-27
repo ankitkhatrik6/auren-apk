@@ -186,12 +186,14 @@ class AurenPlayerController(
     private var mediaController: MediaController? = null
     private var positionTickerJob: Job? = null
     private var streamResolveJob: Job? = null
+    private var preloadJob: Job? = null
     private var lyricsJob: Job? = null
     private var originalQueueOrder: List<QueueItem> = emptyList()
     private var lastNotifLyricLine: String? = null
     private var lastNotifUpdateElapsedMs: Long = 0L
     private val transitionGuard = PlaybackTransitionGuard()
     private var loadedQueueIds: List<String> = emptyList()
+    private val recoveryAttempts = mutableMapOf<String, Int>()
 
     private val _state = MutableStateFlow(PlayerUiState())
     val state: StateFlow<PlayerUiState> = _state.asStateFlow()
@@ -323,6 +325,24 @@ class AurenPlayerController(
                 val track = _state.value.currentTrack
                 if (track != null) {
                     transitionGuard.recordFailure(track.compositeKey, now)
+                    val used = recoveryAttempts[track.compositeKey] ?: 0
+                    if (!isPlaceholder && used < MAX_STREAM_RECOVERIES) {
+                        recoveryAttempts[track.compositeKey] = used + 1
+                        if (recoveryAttempts.size > 64) recoveryAttempts.keys.firstOrNull()?.let(recoveryAttempts::remove)
+                        playbackRepo.invalidateStream(track)
+                        runCatching { player.pause() }
+                        scope.launch {
+                            delay(STREAM_RECOVERY_DELAY_MS)
+                            if (_state.value.currentTrack?.compositeKey == track.compositeKey) {
+                                resolveTrackAtIndex(
+                                    index = idx,
+                                    autoPlay = true,
+                                    startPositionMs = player.currentPosition.coerceAtLeast(0L),
+                                )
+                            }
+                        }
+                        return
+                    }
                 }
                 transitionGuard.clearResolving()
                 runCatching { player.pause() }
@@ -484,6 +504,7 @@ class AurenPlayerController(
         if (transitionGuard.isAlreadyResolving(index, track.compositeKey)) {
             return
         }
+        preloadJob?.cancel()
         streamResolveJob?.cancel()
         transitionGuard.markResolving(index, track.compositeKey)
         _state.update {
@@ -536,6 +557,8 @@ class AurenPlayerController(
                             )
                         }
                         libraryRepo.recordPlay(track)
+                        recoveryAttempts.remove(track.compositeKey)
+                        preloadNextTrack(index, _state.value.queue, preferHigh)
                     }
                     is ResolvedStream.Unavailable -> {
                         transitionGuard.recordFailure(track.compositeKey, SystemClock.elapsedRealtime())
@@ -553,6 +576,27 @@ class AurenPlayerController(
             } finally {
                 transitionGuard.clearResolving(index, track.compositeKey)
             }
+        }
+    }
+
+    /** Resolve one following item in the background so Media3 can prepare it before transition. */
+    private fun preloadNextTrack(currentIndex: Int, queue: List<QueueItem>, preferHigh: Boolean) {
+        val nextIndex = currentIndex + 1
+        val nextItem = queue.getOrNull(nextIndex) ?: return
+        if (nextItem.track.providerId == ProviderId.LOCAL) return
+        preloadJob?.cancel()
+        preloadJob = scope.launch {
+            val result = runCatching { playbackRepo.resolveStream(nextItem.track, preferHigh) }.getOrNull()
+            val direct = result as? ResolvedStream.Direct ?: return@launch
+            if (_state.value.queue.getOrNull(nextIndex)?.track?.compositeKey != nextItem.track.compositeKey) return@launch
+            val controller = mediaController ?: return@launch
+            if (nextIndex !in 0 until controller.mediaItemCount) return@launch
+            val nextUri = controller.getMediaItemAt(nextIndex).localConfiguration?.uri
+            if (nextUri?.scheme != PLACEHOLDER_SCHEME) return@launch
+            controller.replaceMediaItem(
+                nextIndex,
+                buildMediaItem(nextItem.track, Uri.parse(direct.uri), direct.mimeType),
+            )
         }
     }
 
@@ -1078,6 +1122,8 @@ class AurenPlayerController(
 
     companion object {
         private const val PLACEHOLDER_SCHEME = "auren"
+        private const val MAX_STREAM_RECOVERIES = 1
+        private const val STREAM_RECOVERY_DELAY_MS = 650L
         private const val LYRIC_NOTIF_THROTTLE_MS = 1200L
     }
 }

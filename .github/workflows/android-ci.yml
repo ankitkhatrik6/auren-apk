@@ -6,6 +6,11 @@ on:
   pull_request:
     branches: [ main, master ]
   workflow_dispatch:
+    inputs:
+      release_tag:
+        description: "Optional GitHub Release tag (defaults to latest-debug)"
+        required: false
+        type: string
 
 jobs:
   build-and-test:
@@ -43,26 +48,39 @@ jobs:
       - name: Build Debug APK
         run: ./gradlew :app:assembleDebug --no-daemon
 
-      - name: Publish Debug APK to GitHub Releases
-        if: github.event_name != 'pull_request'
+      - name: Upload unsigned debug APK artifact
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: auren-unsigned-debug-apk-${{ github.run_number }}
+          path: app/build/outputs/apk/debug/*.apk
+          if-no-files-found: warn
+          retention-days: 14
+
+      - name: Publish unsigned debug APK to GitHub Releases
+        if: github.event_name != 'pull_request' && success()
         env:
           GH_TOKEN: ${{ github.token }}
+          REQUESTED_TAG: ${{ inputs.release_tag }}
         run: |
           set -euo pipefail
-          ls -lh app/build/outputs/apk/debug/
           APK_PATH=$(find app/build/outputs/apk/debug -maxdepth 1 -name '*.apk' | head -n 1)
           if [ -z "$APK_PATH" ] || [ ! -s "$APK_PATH" ]; then
             echo "No non-empty debug APK found in app/build/outputs/apk/debug/" >&2
             exit 1
           fi
-          TAG="latest-debug"
+          TAG="${REQUESTED_TAG:-latest-debug}"
+          if [[ ! "$TAG" =~ ^[A-Za-z0-9._-]+$ ]]; then
+            echo "Release tag must contain only letters, digits, dot, underscore, and hyphen." >&2
+            exit 1
+          fi
+          NOTES="Unsigned Android debug APK from commit ${{ github.sha }}. This is a debug build, not a signed production release."
           if ! gh release view "$TAG" --repo "${{ github.repository }}" >/dev/null 2>&1; then
             gh release create "$TAG" \
               --repo "${{ github.repository }}" \
-              --draft \
               --target "${{ github.sha }}" \
-              --title "Latest Debug APK" \
-              --notes "Latest debug build from commit ${{ github.sha }}"
+              --title "AUREN unsigned debug build $TAG" \
+              --notes "$NOTES"
           fi
           gh release upload "$TAG" "$APK_PATH" \
             --repo "${{ github.repository }}" \
@@ -72,9 +90,6 @@ jobs:
             echo "Release asset upload verification failed (0 assets on $TAG)" >&2
             exit 1
           fi
-          gh release edit "$TAG" \
-            --repo "${{ github.repository }}" \
-            --draft=false \
-            --prerelease=false \
-            --notes "Latest debug build from commit ${{ github.sha }}"
-          echo "Published $APK_PATH to release $TAG ($ASSET_COUNT asset(s))."
+          gh release edit "$TAG" --repo "${{ github.repository }}" \
+            --draft=false --prerelease=false --notes "$NOTES"
+          echo "Published $APK_PATH to unsigned debug release $TAG ($ASSET_COUNT asset(s))."

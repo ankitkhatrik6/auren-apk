@@ -43,6 +43,7 @@ googleid = "1.1.1"
 media3 = "1.11.1"
 paletteKtx = "1.0.0"
 osmdroid = "6.1.20"
+ktor = "3.3.3"
 
 
 [libraries]
@@ -103,6 +104,8 @@ androidx-media3-common = { group = "androidx.media3", name = "media3-common", ve
 androidx-media3-datasource-okhttp = { group = "androidx.media3", name = "media3-datasource-okhttp", version.ref = "media3" }
 androidx-palette-ktx = { group = "androidx.palette", name = "palette-ktx", version.ref = "paletteKtx" }
 osmdroid-android = { group = "org.osmdroid", name = "osmdroid-android", version.ref = "osmdroid" }
+ktor-client-okhttp = { group = "io.ktor", name = "ktor-client-okhttp", version.ref = "ktor" }
+innertubex = { group = "com.github.MetrolistGroup.innertubex", name = "innertubex", version = "v0.14.0" }
 
 
 [plugins]

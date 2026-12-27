@@ -146,6 +146,10 @@ class MusicPlaybackRepositoryImpl(
 ) : MusicPlaybackRepository {
     override suspend fun resolveStream(track: Track, preferHighQuality: Boolean): ResolvedStream =
         registry.require(track.providerId).resolveStream(track, preferHighQuality)
+
+    override fun invalidateStream(track: Track) {
+        registry.require(track.providerId).invalidateStream(track)
+    }
 }
 
 class MusicDiscoveryRepositoryImpl(

@@ -29,6 +29,8 @@ import com.auren.music.domain.repository.MusicPlaylistRepository
 import com.auren.music.domain.repository.MusicSearchRepository
 import com.auren.music.playback.AurenPlayerController
 import okhttp3.OkHttpClient
+import io.ktor.client.HttpClient as KtorHttpClient
+import io.ktor.client.engine.okhttp.OkHttp
 import java.util.concurrent.TimeUnit
 
 /**
@@ -52,6 +54,9 @@ class AurenAppContainer(context: Context) {
             .followRedirects(true)
             .build()
     }
+
+    /** Shared InnerTubeX client keeps its connection pool, visitor data and player caches warm. */
+    private val innerTubeHttpClient: KtorHttpClient by lazy { KtorHttpClient(OkHttp) }
 
     /** Dedicated high-concurrency client isolated from API, lyrics, and audio streaming sockets. */
     private val imageHttpClient: OkHttpClient by lazy {
@@ -176,7 +181,9 @@ class AurenAppContainer(context: Context) {
     }
 
     // Default enabled providers per user selection: InnerTube and Local Audio only.
-    val innerTubeProvider: InnerTubeProvider by lazy { InnerTubeProvider(httpClient) }
+    val innerTubeProvider: InnerTubeProvider by lazy {
+        InnerTubeProvider(appContext, innerTubeHttpClient, httpClient)
+    }
     val localAudioProvider: LocalAudioProvider by lazy {
         LocalAudioProvider(appContext, database.localAudioDao())
     }

@@ -1,5 +1,12 @@
 package com.auren.music.data.provider.innertube
 
+import android.content.Context
+import com.metrolist.innertubex.AudioQuality
+import com.metrolist.innertubex.ContentHints
+import com.metrolist.innertubex.InnerTube
+import com.metrolist.innertubex.PlayableStream
+import com.metrolist.innertubex.WebViewTokenProvider
+import com.metrolist.innertubex.YouTubeStreams
 import com.auren.music.domain.model.AlbumDetail
 import com.auren.music.domain.model.ArtistDetail
 import com.auren.music.domain.model.HomeSection
@@ -21,17 +28,18 @@ import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONObject
 import java.io.IOException
+import java.util.concurrent.ConcurrentHashMap
+import io.ktor.client.HttpClient as KtorHttpClient
 
 /**
  * Isolated experimental YouTube Music InnerTube provider.
  *
- * Strictly complies with access-control boundaries:
- * - Does NOT bypass PoToken/BotGuard attestation.
- * - Does NOT decipher obfuscated player signatures or DRM.
- * - Does NOT implement unauthorized SABR workarounds.
- * - Exposes honest [ResolvedStream.Unavailable] states when no direct authorized URL is returned.
+ * Metadata/search remains on AUREN's lightweight parser. Audio resolution is delegated to
+ * InnerTubeX, which owns profile fallback, player transforms, PO-token handling and URL freshness.
  */
 class InnerTubeProvider(
+    private val appContext: Context,
+    private val streamHttpClient: KtorHttpClient,
     private val httpClient: OkHttpClient,
     private val hl: String = "en",
     private val gl: String = "US",
@@ -46,6 +54,11 @@ class InnerTubeProvider(
     @Volatile
     var lastDiagnostic: String = "Ready — awaiting first InnerTube request."
         private set
+    private val streamCache = ConcurrentHashMap<String, CachedStream>()
+    private val streamApi by lazy {
+        val client = InnerTube(httpClient = streamHttpClient)
+        YouTubeStreams(client, tokenProvider = WebViewTokenProvider(appContext))
+    }
 
     override suspend fun search(
         query: String,
@@ -190,104 +203,69 @@ class InnerTubeProvider(
     override suspend fun resolveStream(track: Track, preferHighQuality: Boolean): ResolvedStream =
         withContext(Dispatchers.IO) {
             try {
-                val body = JSONObject().apply {
-                    put("context", androidMusicContext())
-                    put("videoId", track.externalId)
-                    put("contentCheckOk", true)
-                    put("racyCheckOk", true)
+                val cacheKey = "${track.externalId}:${if (preferHighQuality) "high" else "low"}"
+                val now = System.currentTimeMillis()
+                streamCache[cacheKey]?.takeIf { it.expiresAtEpochMs > now + CACHE_EXPIRY_MARGIN_MS }?.let {
+                    lastDiagnostic = "InnerTubeX stream cache hit: ${it.streamType}, ${it.mimeType ?: "unknown format"}."
+                    return@withContext it.stream
                 }
-                val json = postJson(
-                    "$BASE_URL/player?prettyPrint=false",
-                    body,
-                    WEB_REMIX_ORIGIN,
-                    extraHeaders = mapOf("User-Agent" to ANDROID_MUSIC_USER_AGENT),
+                streamCache.remove(cacheKey)
+
+                val startedAt = System.nanoTime()
+                val playable = streamApi.resolve(
+                    videoId = track.externalId,
+                    hints = ContentHints(wantVideo = false, sabrFirst = false),
+                    audioQuality = if (preferHighQuality) AudioQuality.HIGH else AudioQuality.LOW,
                 )
-
-                val playability = json.optJSONObject("playabilityStatus")
-                val status = playability?.optString("status").orEmpty()
-                val reason = playability?.optString("reason")?.takeIf { it.isNotBlank() }
-
-                if (status != "OK") {
-                    val attestation = status.equals("LOGIN_REQUIRED", ignoreCase = true) ||
-                        reason?.contains("bot", ignoreCase = true) == true ||
-                        reason?.contains("sign in", ignoreCase = true) == true
-                    val msg = reason ?: "Provider reported status '$status'."
-                    lastDiagnostic = "Playback unavailable for '${track.title}': $msg"
-                    return@withContext ResolvedStream.Unavailable(
-                        reason = msg,
-                        requiresAttestation = attestation,
-                    )
-                }
-
-                val streamingData = json.optJSONObject("streamingData")
-                    ?: return@withContext ResolvedStream.Unavailable(
-                        reason = "No streaming manifest returned by InnerTube.",
-                    )
-
-                val adaptive = streamingData.optJSONArray("adaptiveFormats")
-                val candidates = mutableListOf<AudioCandidate>()
-                if (adaptive != null) {
-                    for (i in 0 until adaptive.length()) {
-                        val fmt = adaptive.optJSONObject(i) ?: continue
-                        val mime = fmt.optString("mimeType")
-                        if (!mime.startsWith("audio/")) continue
-                        val directUrl = fmt.optString("url").takeIf { it.isNotBlank() } ?: continue
-                        val bitrate = fmt.optInt("bitrate", 0)
-                        candidates.add(AudioCandidate(directUrl, mime.substringBefore(";"), bitrate))
-                    }
-                }
-
-                if (candidates.isEmpty()) {
-                    val hasCiphered = adaptive?.let { arr ->
-                        (0 until arr.length()).any { idx ->
-                            val fmt = arr.optJSONObject(idx) ?: return@any false
-                            fmt.optString("mimeType").startsWith("audio/") &&
-                                fmt.has("signatureCipher")
+                val elapsedMs = (System.nanoTime() - startedAt) / 1_000_000
+                val result = when (playable) {
+                    is PlayableStream.Direct -> {
+                        val expiry = InnerTubeStreamUrl.expiryEpochMs(playable.audioUrl) ?: now + DEFAULT_STREAM_CACHE_MS
+                        ResolvedStream.Direct(
+                            uri = playable.audioUrl,
+                            mimeType = null,
+                            expiresAtEpochMs = expiry,
+                            headers = playable.stream.headers,
+                        ).also {
+                            streamCache[cacheKey] = CachedStream(it, expiry, "direct")
+                            lastDiagnostic = "InnerTubeX resolved direct audio in ${elapsedMs} ms."
                         }
-                    } ?: false
-
-                    val msg = if (hasCiphered) {
-                        "Stream requires signature/PoToken verification, which AUREN does not bypass. Try Local Audio or check provider status."
-                    } else {
-                        "No direct unencrypted audio URL was supplied by InnerTube."
                     }
-                    lastDiagnostic = msg
-                    return@withContext ResolvedStream.Unavailable(
-                        reason = msg,
-                        requiresAttestation = hasCiphered,
-                    )
+                    is PlayableStream.Hls -> {
+                        val expiry = InnerTubeStreamUrl.expiryEpochMs(playable.url) ?: now + DEFAULT_STREAM_CACHE_MS
+                        ResolvedStream.Direct(
+                            uri = playable.url,
+                            mimeType = "application/x-mpegURL",
+                            expiresAtEpochMs = expiry,
+                        ).also {
+                            streamCache[cacheKey] = CachedStream(it, expiry, "HLS")
+                            lastDiagnostic = "InnerTubeX resolved HLS audio in ${elapsedMs} ms."
+                        }
+                    }
+                    is PlayableStream.Sabr -> {
+                        lastDiagnostic = "InnerTubeX selected SABR audio; this Media3 adapter does not yet consume SABR segments."
+                        ResolvedStream.Unavailable(lastDiagnostic)
+                    }
                 }
-
-                val chosen = if (preferHighQuality) {
-                    candidates.maxByOrNull { it.bitrate }!!
-                } else {
-                    candidates.minByOrNull { it.bitrate }!!
-                }
-
-                val expiresInSec = streamingData.optString("expiresInSeconds").toLongOrNull()
-                val expiresAt = expiresInSec?.let { System.currentTimeMillis() + (it * 1000L) }
-                lastDiagnostic = "Direct audio stream resolved (${chosen.bitrate / 1000} kbps)."
-                ResolvedStream.Direct(
-                    uri = chosen.url,
-                    mimeType = chosen.mimeType,
-                    bitrateKbps = chosen.bitrate / 1000,
-                    expiresAtEpochMs = expiresAt,
-                    headers = mapOf("User-Agent" to ANDROID_MUSIC_USER_AGENT),
-                )
-            } catch (e: HttpStatusException) {
-                val msg = "InnerTube HTTP ${e.code}: stream request rejected."
-                lastDiagnostic = msg
-                ResolvedStream.Unavailable(
-                    reason = msg,
-                    requiresAttestation = e.code == 403 || e.code == 401,
-                    httpStatus = e.code,
-                )
+                result
             } catch (e: Exception) {
-                val msg = "InnerTube connection error: ${e.message ?: e.javaClass.simpleName}"
+                val message = e.message.orEmpty()
+                val category = when {
+                    message.contains("429") || message.contains("rate", ignoreCase = true) -> "RATE_LIMITED"
+                    message.contains("401") || message.contains("403") -> "ATTESTATION_OR_AUTH_REQUIRED"
+                    message.contains("playable", ignoreCase = true) -> "STREAM_UNAVAILABLE"
+                    message.contains("timeout", ignoreCase = true) -> "NETWORK_TIMEOUT"
+                    else -> "STREAM_RESOLUTION_FAILED"
+                }
+                val msg = "InnerTubeX $category (${e.javaClass.simpleName})."
                 lastDiagnostic = msg
                 ResolvedStream.Unavailable(reason = msg)
             }
         }
+
+    override fun invalidateStream(track: Track) {
+        streamCache.keys.removeAll { it.startsWith("${track.externalId}:") }
+    }
 
     private fun postJson(
         url: String,
@@ -325,16 +303,6 @@ class InnerTubeProvider(
             .put("gl", gl),
     )
 
-    private fun androidMusicContext(): JSONObject = JSONObject().put(
-        "client",
-        JSONObject()
-            .put("clientName", "ANDROID_MUSIC")
-            .put("clientVersion", "7.21.50")
-            .put("androidSdkVersion", 34)
-            .put("hl", hl)
-            .put("gl", gl),
-    )
-
     private fun filterParams(filter: SearchFilter): String? = when (filter) {
         SearchFilter.ALL -> null
         SearchFilter.SONGS -> "EgWKAQIIAWoKEAkQBRAKEAMQBA%3D%3D"
@@ -343,7 +311,12 @@ class InnerTubeProvider(
         SearchFilter.PLAYLISTS -> "EgeKAQQoAEABagoQAxAEEAoQCRAF"
     }
 
-    private data class AudioCandidate(val url: String, val mimeType: String, val bitrate: Int)
+    private data class CachedStream(
+        val stream: ResolvedStream.Direct,
+        val expiresAtEpochMs: Long,
+        val streamType: String,
+        val mimeType: String? = stream.mimeType,
+    )
 
     private class HttpStatusException(val code: Int, message: String) : IOException(message)
 
@@ -352,8 +325,8 @@ class InnerTubeProvider(
         private const val WEB_REMIX_ORIGIN = "https://music.youtube.com"
         private const val WEB_USER_AGENT =
             "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/133.0.0.0 Safari/537.36"
-        private const val ANDROID_MUSIC_USER_AGENT =
-            "com.google.android.apps.youtube.music/7.21.50 (Linux; U; Android 14) gzip"
+        private const val DEFAULT_STREAM_CACHE_MS = 3 * 60_000L
+        private const val CACHE_EXPIRY_MARGIN_MS = 45_000L
         private val JSON_MEDIA_TYPE = "application/json; charset=utf-8".toMediaType()
     }
 }

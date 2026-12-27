@@ -36,6 +36,7 @@ interface MusicProvider {
     suspend fun getPlaylist(playlistId: String): Result<PlaylistDetail>
     suspend fun getRelatedTracks(track: Track): Result<List<Track>>
     suspend fun resolveStream(track: Track, preferHighQuality: Boolean): ResolvedStream
+    fun invalidateStream(track: Track) = Unit
 }
 
 interface MusicSearchRepository {
@@ -62,6 +63,7 @@ interface MusicMetadataRepository {
 
 interface MusicPlaybackRepository {
     suspend fun resolveStream(track: Track, preferHighQuality: Boolean): ResolvedStream
+    fun invalidateStream(track: Track) = Unit
 }
 
 data class HomeFeedSnapshot(
