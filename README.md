@@ -49,7 +49,7 @@ Google Services configuration is optional for this build; Gradle warns when `goo
 
 ## GitHub Actions builds and signed releases
 
-The `AUREN Android CI` workflow runs unit tests and builds an unsigned debug APK on pushes and pull requests. Download the `auren-debug-*` artifact from the completed workflow run. Debug APKs are for development and are not suitable as production releases.
+The `AUREN Android CI` workflow runs unit tests and builds an unsigned debug APK on pushes and pull requests. It does not retain APKs as Actions artifacts, so routine CI runs do not consume the repository's Actions artifact storage quota. For a local debug APK, run `./gradlew assembleDebug`; it is written to `app/build/outputs/apk/debug/app-debug.apk`. Debug APKs are for development and are not suitable as production releases.
 
 To publish a signed APK without a paid signing service:
 
@@ -72,7 +72,7 @@ To publish a signed APK without a paid signing service:
 
 3. In **Actions**, select **AUREN Android CI → Run workflow**, choose the release branch, enter a unique tag such as `v1.0.0`, and set **publish_release** to `true`.
 
-The workflow builds `app-release.apk`, uploads it as a run artifact, and attaches it to a GitHub Release. The keystore is decoded only into the runner's temporary directory. Never commit the keystore or its base64 file; keep the original secure backup because losing the signing key prevents compatible future updates. The workflow uses GitHub Actions and GitHub Releases directly, with no external signing service.
+The workflow builds `app-release.apk` and attaches it directly to a GitHub Release. It does not upload an Actions artifact. The keystore is decoded only into the runner's temporary directory. Never commit the keystore or its base64 file; keep the original secure backup because losing the signing key prevents compatible future updates. The workflow uses GitHub Actions and GitHub Releases directly, with no external signing service.
 
 Before each subsequent app release, increase `versionCode` and update `versionName` in `app/build.gradle.kts`. Android only accepts an update when its version code is higher and its signing key matches the installed app.
 
