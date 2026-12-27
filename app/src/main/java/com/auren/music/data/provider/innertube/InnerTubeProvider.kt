@@ -57,6 +57,7 @@ class InnerTubeProvider(
     var lastDiagnostic: String = "Ready — awaiting first InnerTube request."
         private set
     private val streamCache = ConcurrentHashMap<String, CachedStream>()
+    private val forceStandardQuality = ConcurrentHashMap.newKeySet<String>()
     private val streamApi by lazy {
         val client = InnerTube(httpClient = streamHttpClient)
         val configStore = RemotePlayerConfigStore(
@@ -214,7 +215,9 @@ class InnerTubeProvider(
     override suspend fun resolveStream(track: Track, preferHighQuality: Boolean): ResolvedStream =
         withContext(Dispatchers.IO) {
             try {
-                val cacheKey = "${track.externalId}:${if (preferHighQuality) "high" else "low"}"
+                val forceStandard = forceStandardQuality.remove(track.externalId)
+                val useHighQuality = preferHighQuality && !forceStandard
+                val cacheKey = "${track.externalId}:${if (useHighQuality) "high" else "low"}"
                 val now = System.currentTimeMillis()
                 streamCache[cacheKey]?.takeIf { it.expiresAtEpochMs > now + CACHE_EXPIRY_MARGIN_MS }?.let {
                     lastDiagnostic = "InnerTubeX stream cache hit: ${it.streamType}, ${it.mimeType ?: "unknown format"}."
@@ -223,11 +226,22 @@ class InnerTubeProvider(
                 streamCache.remove(cacheKey)
 
                 val startedAt = System.nanoTime()
-                val playable = streamApi.extract(
+                var playable = streamApi.extract(
                     videoId = track.externalId,
                     hints = ContentHints(wantVideo = false, sabrFirst = false),
-                    audioQuality = if (preferHighQuality) AudioQuality.HIGH else AudioQuality.LOW,
+                    audioQuality = if (useHighQuality) AudioQuality.HIGH else AudioQuality.LOW,
                 ) ?: throw IOException("No playable stream returned by InnerTubeX")
+                if (useHighQuality && (playable.sabrBootstrap != null || playable.audioUrl.isBlank())) {
+                    lastDiagnostic = "High quality selected SABR audio; retrying with standard audio formats."
+                    val standard = streamApi.extract(
+                        videoId = track.externalId,
+                        hints = ContentHints(wantVideo = false, sabrFirst = false),
+                        audioQuality = AudioQuality.LOW,
+                    )
+                    if (standard != null && standard.sabrBootstrap == null && standard.audioUrl.isNotBlank()) {
+                        playable = standard
+                    }
+                }
                 val elapsedMs = (System.nanoTime() - startedAt) / 1_000_000
                 val expiry = InnerTubeStreamUrl.expiryEpochMs(playable.audioUrl)
                     ?: playable.expiresAt?.toEpochMilliseconds()
@@ -265,6 +279,7 @@ class InnerTubeProvider(
 
     override fun invalidateStream(track: Track) {
         streamCache.keys.removeAll { it.startsWith("${track.externalId}:") }
+        forceStandardQuality.add(track.externalId)
     }
 
     private fun postJson(

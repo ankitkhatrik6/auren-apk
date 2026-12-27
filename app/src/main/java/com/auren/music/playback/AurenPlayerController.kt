@@ -4,6 +4,7 @@ import android.content.ComponentName
 import android.content.Context
 import android.net.Uri
 import android.os.SystemClock
+import android.util.Log
 import androidx.core.content.ContextCompat
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
@@ -44,6 +45,9 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.withTimeoutOrNull
+import kotlin.coroutines.resume
 import java.util.UUID
 
 data class PlayerUiState(
@@ -184,6 +188,7 @@ class AurenPlayerController(
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private var controllerFuture: ListenableFuture<MediaController>? = null
     private var mediaController: MediaController? = null
+    private var controllerReadyWaiters = mutableListOf<() -> Unit>()
     private var positionTickerJob: Job? = null
     private var streamResolveJob: Job? = null
     private var preloadJob: Job? = null
@@ -194,6 +199,7 @@ class AurenPlayerController(
     private val transitionGuard = PlaybackTransitionGuard()
     private var loadedQueueIds: List<String> = emptyList()
     private val recoveryAttempts = mutableMapOf<String, Int>()
+    private val recordedPlayKeys = mutableSetOf<String>()
 
     private val _state = MutableStateFlow(PlayerUiState())
     val state: StateFlow<PlayerUiState> = _state.asStateFlow()
@@ -219,7 +225,18 @@ class AurenPlayerController(
                     mediaController = ctrl
                     attachPlayerListener(ctrl)
                     applyRepeatAndShuffleToPlayer(ctrl, _state.value.repeatMode, _state.value.shuffleEnabled)
-                }
+                    _state.update {
+                        it.copy(
+                            currentIndex = ctrl.currentMediaItemIndex.takeIf { idx -> idx in it.queue.indices } ?: it.currentIndex,
+                            isPlaying = ctrl.isPlaying,
+                            isBuffering = ctrl.playbackState == Player.STATE_BUFFERING,
+                            durationMs = ctrl.duration.takeIf { duration -> duration > 0L } ?: it.durationMs,
+                        )
+                    }
+                    if (ctrl.mediaItemCount > 0) _positionMs.value = ctrl.currentPosition.coerceAtLeast(0L)
+                    Log.i(TAG, "MediaController connected; state=${ctrl.playbackState}, items=${ctrl.mediaItemCount}")
+                    controllerReadyWaiters.toList().also { controllerReadyWaiters.clear() }.forEach { it() }
+                }.onFailure { error -> Log.e(TAG, "MediaController connection failed", error) }
             },
             ContextCompat.getMainExecutor(context),
         )
@@ -229,11 +246,19 @@ class AurenPlayerController(
         player.addListener(object : Player.Listener {
             override fun onIsPlayingChanged(isPlaying: Boolean) {
                 _state.update { it.copy(isPlaying = isPlaying) }
+                Log.i(TAG, "Media3 isPlaying=$isPlaying state=${player.playbackState} playWhenReady=${player.playWhenReady} item=${player.currentMediaItem?.mediaId}")
                 if (!isPlaying) {
                     val pos = player.currentPosition.coerceAtLeast(0L)
                     _positionMs.value = pos
                     restoreArtistMetadataIfNeeded(player)
                     persistPlaybackState()
+                } else {
+                    _state.value.currentTrack?.let { track ->
+                        if (recordedPlayKeys.add(track.compositeKey)) {
+                            scope.launch { libraryRepo.recordPlay(track) }
+                            if (recordedPlayKeys.size > 64) recordedPlayKeys.clear()
+                        }
+                    }
                 }
             }
 
@@ -245,6 +270,7 @@ class AurenPlayerController(
                     _state.value.durationMs
                 }
                 _state.update { it.copy(isBuffering = isBuffering, durationMs = newDur) }
+                Log.i(TAG, "Media3 state=$playbackState playWhenReady=${player.playWhenReady} item=${player.currentMediaItem?.mediaId}")
                 if (playbackState == Player.STATE_ENDED) {
                     // Only fires after ExoPlayer finishes its real queue (or repeats are OFF).
                     _state.update { it.copy(isPlaying = false, isBuffering = false) }
@@ -303,13 +329,12 @@ class AurenPlayerController(
                     }
                     if (isPlaceholder) {
                         resolveTrackAtIndex(idx, autoPlay = true)
-                    } else if (changed || reason == Player.MEDIA_ITEM_TRANSITION_REASON_AUTO) {
-                        scope.launch { libraryRepo.recordPlay(item.track) }
                     }
                 }
             }
 
             override fun onPlayerError(error: PlaybackException) {
+                Log.e(TAG, "Media3 player error code=${error.errorCodeName} state=${player.playbackState} playWhenReady=${player.playWhenReady}", error)
                 val now = SystemClock.elapsedRealtime()
                 val currentItem = player.currentMediaItem
                 val idx = player.currentMediaItemIndex
@@ -451,6 +476,7 @@ class AurenPlayerController(
         streamResolveJob?.cancel()
         transitionGuard.clearResolving()
         lastNotifLyricLine = null
+        recordedPlayKeys.remove(track.compositeKey)
         _positionMs.value = safeStartMs
 
         _state.update {
@@ -481,7 +507,6 @@ class AurenPlayerController(
             _state.update {
                 it.copy(isResolvingStream = false, streamNotice = null, streamRequiresAttestation = false)
             }
-            scope.launch { libraryRepo.recordPlay(track) }
             return
         }
 
@@ -529,17 +554,21 @@ class AurenPlayerController(
 
                 when (resolved) {
                     is ResolvedStream.Direct -> {
-                        val controller = mediaController
+                        val controller = mediaController ?: awaitController()
                         if (controller == null) {
-                            _state.update {
-                                it.copy(
-                                    isResolvingStream = false,
-                                    streamNotice = "Playback service is starting. Tap Play again in a moment.",
-                                )
+                            if (_state.value.currentIndex == index && _state.value.currentTrack?.compositeKey == track.compositeKey) {
+                                _state.update {
+                                    it.copy(
+                                        isResolvingStream = false,
+                                        streamNotice = "Playback service did not become ready. Tap Play to retry.",
+                                    )
+                                }
                             }
                             return@launch
                         }
+                        if (_state.value.currentIndex != index || _state.value.currentTrack?.compositeKey != track.compositeKey) return@launch
                         transitionGuard.clearFailure(track.compositeKey)
+                        Log.i(TAG, "Installing resolved stream track=${track.compositeKey}; autoPlay=$autoPlay format=${resolved.mimeType ?: "unknown"}")
                         syncQueueIntoExoPlayer(
                             ctrl = controller,
                             queue = _state.value.queue,
@@ -560,7 +589,6 @@ class AurenPlayerController(
                                 streamRequiresAttestation = false,
                             )
                         }
-                        libraryRepo.recordPlay(track)
                         recoveryAttempts.remove(track.compositeKey)
                         preloadNextTrack(index, _state.value.queue, preferHigh)
                     }
@@ -580,6 +608,28 @@ class AurenPlayerController(
             } finally {
                 transitionGuard.clearResolving(index, track.compositeKey)
             }
+        }
+    }
+
+    private suspend fun awaitController(): MediaController? {
+        mediaController?.let { return it }
+        return withTimeoutOrNull(CONTROLLER_CONNECT_TIMEOUT_MS) {
+            suspendCancellableCoroutine { continuation ->
+                mediaController?.let {
+                    continuation.resume(it)
+                    return@suspendCancellableCoroutine
+                }
+                val signal: () -> Unit = {
+                    mediaController?.let { controller ->
+                        if (continuation.isActive) continuation.resume(controller)
+                    }
+                    Unit
+                }
+                controllerReadyWaiters += signal
+                continuation.invokeOnCancellation { controllerReadyWaiters.remove(signal) }
+            }
+        }.also { controller ->
+            if (controller == null) Log.e(TAG, "Timed out waiting for MediaController connection")
         }
     }
 
@@ -633,7 +683,10 @@ class AurenPlayerController(
                 ctrl.seekTo(startIndex, safeStartMs)
             }
             ctrl.prepare()
-            if (autoPlay) ctrl.play()
+            if (autoPlay) {
+                ctrl.play()
+                Log.i(TAG, "Requested playback after prepare; playWhenReady=${ctrl.playWhenReady}, state=${ctrl.playbackState}")
+            }
         } else {
             val mediaItems = queue.map { q ->
                 val tr = q.track
@@ -653,7 +706,10 @@ class AurenPlayerController(
             applyRepeatAndShuffleToPlayer(ctrl, _state.value.repeatMode, _state.value.shuffleEnabled)
             ctrl.setMediaItems(mediaItems, startIndex.coerceIn(0, mediaItems.lastIndex), safeStartMs)
             ctrl.prepare()
-            if (autoPlay) ctrl.play()
+            if (autoPlay) {
+                ctrl.play()
+                Log.i(TAG, "Requested playback after prepare; playWhenReady=${ctrl.playWhenReady}, state=${ctrl.playbackState}")
+            }
         }
     }
 
@@ -1148,6 +1204,8 @@ class AurenPlayerController(
     }
 
     companion object {
+        private const val TAG = "AurenPlayback"
+        private const val CONTROLLER_CONNECT_TIMEOUT_MS = 15_000L
         private const val PLACEHOLDER_SCHEME = "auren"
         private const val MAX_STREAM_RECOVERIES = 1
         private const val STREAM_RECOVERY_DELAY_MS = 650L
