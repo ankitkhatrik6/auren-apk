@@ -7,12 +7,6 @@
 ![Compose](https://img.shields.io/badge/Jetpack_Compose-Material_3-4285F4?style=for-the-badge&logo=jetpackcompose&logoColor=white)
 [![License](https://img.shields.io/badge/License-GPL--3.0-blue?style=for-the-badge&logo=gnu&logoColor=white)](LICENSE)
 
-![Version](https://img.shields.io/badge/version-1.0-black?style=flat-square)
-![Min SDK](https://img.shields.io/badge/min_SDK-24_(Android_7.0)-success?style=flat-square)
-![SDK Platform](https://img.shields.io/badge/SDK_Platform-37-informational?style=flat-square)
-![Status](https://img.shields.io/badge/status-active_development-orange?style=flat-square)
-![Contributions](https://img.shields.io/badge/contributions-welcome-brightgreen?style=flat-square)
-
 **More than a music player: every journey gets its own soundtrack.**
 
 [**Journey**](#auren-journey) · [**Features**](#features) · [**Architecture**](#architecture) · [**Build**](#getting-started) · [**Releases**](#signed-releases) · [**Contributing**](#contributing)
