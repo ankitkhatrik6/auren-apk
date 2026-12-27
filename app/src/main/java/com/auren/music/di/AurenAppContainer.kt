@@ -240,6 +240,7 @@ class AurenAppContainer(context: Context) {
         AurenPlayerController(
             context = appContext,
             playbackRepo = playbackRepository,
+            metadataRepo = metadataRepository,
             queueDao = database.queueDao(),
             trackCacheDao = database.trackCacheDao(),
             libraryRepo = libraryRepository,

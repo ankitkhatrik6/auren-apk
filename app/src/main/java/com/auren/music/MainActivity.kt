@@ -724,6 +724,7 @@ private fun AurenRoot(container: com.auren.music.di.AurenAppContainer) {
                                     onToggleShuffle = container.playerController::toggleShuffle,
                                     onCycleRepeat = container.playerController::cycleRepeatMode,
                                     onToggleFavorite = { libraryVm.toggleFavorite(curTrack) },
+                                    onDownloadTrack = libraryVm::downloadTrack,
                                     onOpenOptions = { optionsTrack = it },
                                     onRefreshLyrics = { container.playerController.refreshLyrics(force = true) },
                                     onRetryStream = container.playerController::retryCurrentTrack,

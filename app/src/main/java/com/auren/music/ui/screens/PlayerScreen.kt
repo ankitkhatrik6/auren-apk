@@ -54,6 +54,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.PlaylistPlay
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.DeleteSweep
+import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.DragHandle
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.FavoriteBorder
@@ -174,6 +175,7 @@ fun PlayerScreen(
     onToggleShuffle: () -> Unit,
     onCycleRepeat: () -> Unit,
     onToggleFavorite: () -> Unit,
+    onDownloadTrack: (Track) -> Unit,
     onOpenOptions: (Track) -> Unit,
     onRefreshLyrics: () -> Unit,
     onRetryStream: () -> Unit,
@@ -451,6 +453,17 @@ fun PlayerScreen(
                         )
                     }
                     Spacer(Modifier.width(8.dp))
+                    IconButton(
+                        onClick = { onDownloadTrack(track) },
+                        modifier = Modifier.testTag("player_download_button"),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.Download,
+                            contentDescription = "Save for offline",
+                            tint = AurenTextSecondary,
+                            modifier = Modifier.size(23.dp),
+                        )
+                    }
                     IconButton(
                         onClick = onToggleFavorite,
                         modifier = Modifier.testTag("player_favorite_button"),

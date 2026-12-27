@@ -178,6 +178,7 @@ internal class PlaybackTransitionGuard(
 class AurenPlayerController(
     private val context: Context,
     private val playbackRepo: MusicPlaybackRepository,
+    private val metadataRepo: com.auren.music.domain.repository.MusicMetadataRepository,
     private val queueDao: QueueDao,
     private val trackCacheDao: TrackCacheDao,
     private val libraryRepo: LibraryActionsRepository,
@@ -200,6 +201,8 @@ class AurenPlayerController(
     private var loadedQueueIds: List<String> = emptyList()
     private val recoveryAttempts = mutableMapOf<String, Int>()
     private val recordedPlayKeys = mutableSetOf<String>()
+    private var similarLoadJob: Job? = null
+    private val similarLoadedFor = mutableSetOf<String>()
 
     private val _state = MutableStateFlow(PlayerUiState())
     val state: StateFlow<PlayerUiState> = _state.asStateFlow()
@@ -327,6 +330,7 @@ class AurenPlayerController(
                         loadMetadataSideEffects(item.track)
                         persistPlaybackState()
                     }
+                    if (idx >= queue.lastIndex - 1) enqueueSimilarTracks(item.track)
                     if (isPlaceholder) {
                         resolveTrackAtIndex(idx, autoPlay = true)
                     }
@@ -417,6 +421,11 @@ class AurenPlayerController(
                 applyRepeatAndShuffleToPlayer(ctrl, repeat, shuffle)
             }
             loadMetadataSideEffects(queue[idx].track)
+            val resumePosition = playback?.positionMs ?: 0L
+            if (mediaController?.mediaItemCount == 0 || mediaController == null) {
+                // Rebuild a paused player timeline at the last saved position after process death.
+                playIndex(idx, autoPlay = false, rebuildTimeline = true, startPositionMs = resumePosition)
+            }
         }
     }
 
@@ -440,6 +449,7 @@ class AurenPlayerController(
         }
         persistQueue(items)
         playIndex(targetIdx, autoPlay = true, rebuildTimeline = true)
+        if (targetIdx >= items.lastIndex - 1) enqueueSimilarTracks(items[targetIdx].track)
     }
 
     fun playQueueItemAt(index: Int) {
@@ -770,6 +780,7 @@ class AurenPlayerController(
         val ctrl = mediaController
         val s = _state.value
         val track = s.currentTrack ?: return
+        if (s.isResolvingStream) return
         if (ctrl == null) return
 
         val curUri = ctrl.currentMediaItem?.localConfiguration?.uri
@@ -913,6 +924,7 @@ class AurenPlayerController(
 
     fun addToQueue(track: Track) {
         val current = _state.value.queue
+        val resumeAfterAppend = mediaController?.playbackState == Player.STATE_ENDED
         val newItem = QueueItem(UUID.randomUUID().toString(), track, current.size)
         val updated = current + newItem
         originalQueueOrder = originalQueueOrder + newItem
@@ -932,6 +944,8 @@ class AurenPlayerController(
         persistQueue(updated)
         if (current.isEmpty()) {
             loadMetadataSideEffects(track)
+        } else if (resumeAfterAppend) {
+            playQueueItemAt(updated.lastIndex)
         }
     }
 
@@ -1134,6 +1148,7 @@ class AurenPlayerController(
     private fun startPositionTicker() {
         positionTickerJob?.cancel()
         positionTickerJob = scope.launch {
+            var lastPersistAt = 0L
             while (isActive) {
                 val ctrl = mediaController
                 if (ctrl != null && ctrl.isPlaying) {
@@ -1144,10 +1159,33 @@ class AurenPlayerController(
                         _state.update { it.copy(durationMs = dur) }
                     }
                     pushNotificationLyricForPosition(pos)
+                    val now = SystemClock.elapsedRealtime()
+                    if (now - lastPersistAt >= 2_000L) {
+                        lastPersistAt = now
+                        persistPlaybackState(overridePositionMs = pos)
+                    }
                     delay(250L)
                 } else {
                     delay(500L)
                 }
+            }
+        }
+    }
+
+    private fun enqueueSimilarTracks(seed: Track) {
+        if (seed.providerId == ProviderId.LOCAL || seed.compositeKey in similarLoadedFor) return
+        if (similarLoadJob?.isActive == true) return
+        similarLoadJob = scope.launch {
+            val related = metadataRepo.getRelatedTracks(seed).getOrDefault(emptyList())
+                .asSequence()
+                .filter { it.compositeKey != seed.compositeKey }
+                .filterNot { candidate -> _state.value.queue.any { it.track.compositeKey == candidate.compositeKey } }
+                .distinctBy { it.compositeKey }
+                .take(10)
+                .toList()
+            if (related.isNotEmpty()) {
+                similarLoadedFor += seed.compositeKey
+                related.forEach(::addToQueue)
             }
         }
     }
