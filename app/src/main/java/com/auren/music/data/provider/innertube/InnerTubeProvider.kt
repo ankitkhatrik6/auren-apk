@@ -1,12 +1,14 @@
 package com.auren.music.data.provider.innertube
 
 import android.content.Context
-import com.metrolist.innertubex.AudioQuality
-import com.metrolist.innertubex.ContentHints
+import com.metrolist.innertubex.cipher.PlayerConfigRepository
+import com.metrolist.innertubex.cipher.RemotePlayerConfigStore
+import com.metrolist.innertubex.cipher.YouTubeCipherService
+import com.metrolist.innertubex.extraction.AudioQuality
+import com.metrolist.innertubex.extraction.ContentHints
+import com.metrolist.innertubex.extraction.InnerTubeExtractor
+import com.metrolist.innertubex.extraction.YtConfigParserImpl
 import com.metrolist.innertubex.InnerTube
-import com.metrolist.innertubex.PlayableStream
-import com.metrolist.innertubex.WebViewTokenProvider
-import com.metrolist.innertubex.YouTubeStreams
 import com.auren.music.domain.model.AlbumDetail
 import com.auren.music.domain.model.ArtistDetail
 import com.auren.music.domain.model.HomeSection
@@ -57,7 +59,16 @@ class InnerTubeProvider(
     private val streamCache = ConcurrentHashMap<String, CachedStream>()
     private val streamApi by lazy {
         val client = InnerTube(httpClient = streamHttpClient)
-        YouTubeStreams(client, tokenProvider = WebViewTokenProvider(appContext))
+        val configStore = RemotePlayerConfigStore(
+            httpClient = client.httpClient,
+            repository = PlayerConfigRepository.disabled(),
+        )
+        val cipher = YouTubeCipherService(client.httpClient, configStore)
+        InnerTubeExtractor(
+            configParser = YtConfigParserImpl(client.httpClient, client, configStore, cipherService = cipher),
+            cipherService = cipher,
+            innerTube = client,
+        )
     }
 
     override suspend fun search(
@@ -212,39 +223,28 @@ class InnerTubeProvider(
                 streamCache.remove(cacheKey)
 
                 val startedAt = System.nanoTime()
-                val playable = streamApi.resolve(
+                val playable = streamApi.extract(
                     videoId = track.externalId,
                     hints = ContentHints(wantVideo = false, sabrFirst = false),
                     audioQuality = if (preferHighQuality) AudioQuality.HIGH else AudioQuality.LOW,
-                )
+                ) ?: throw IOException("No playable stream returned by InnerTubeX")
                 val elapsedMs = (System.nanoTime() - startedAt) / 1_000_000
-                val result = when (playable) {
-                    is PlayableStream.Direct -> {
-                        val expiry = InnerTubeStreamUrl.expiryEpochMs(playable.audioUrl) ?: now + DEFAULT_STREAM_CACHE_MS
-                        ResolvedStream.Direct(
-                            uri = playable.audioUrl,
-                            mimeType = null,
-                            expiresAtEpochMs = expiry,
-                            headers = playable.stream.headers,
-                        ).also {
-                            streamCache[cacheKey] = CachedStream(it, expiry, "direct")
-                            lastDiagnostic = "InnerTubeX resolved direct audio in ${elapsedMs} ms."
-                        }
-                    }
-                    is PlayableStream.Hls -> {
-                        val expiry = InnerTubeStreamUrl.expiryEpochMs(playable.url) ?: now + DEFAULT_STREAM_CACHE_MS
-                        ResolvedStream.Direct(
-                            uri = playable.url,
-                            mimeType = "application/x-mpegURL",
-                            expiresAtEpochMs = expiry,
-                        ).also {
-                            streamCache[cacheKey] = CachedStream(it, expiry, "HLS")
-                            lastDiagnostic = "InnerTubeX resolved HLS audio in ${elapsedMs} ms."
-                        }
-                    }
-                    is PlayableStream.Sabr -> {
-                        lastDiagnostic = "InnerTubeX selected SABR audio; this Media3 adapter does not yet consume SABR segments."
-                        ResolvedStream.Unavailable(lastDiagnostic)
+                val expiry = InnerTubeStreamUrl.expiryEpochMs(playable.audioUrl)
+                    ?: playable.expiresAt?.toEpochMilliseconds()
+                    ?: now + DEFAULT_STREAM_CACHE_MS
+                val result = if (playable.sabrBootstrap != null || playable.audioUrl.isBlank()) {
+                    lastDiagnostic = "InnerTubeX selected SABR audio; this Media3 adapter does not yet consume SABR segments."
+                    ResolvedStream.Unavailable(lastDiagnostic)
+                } else {
+                    ResolvedStream.Direct(
+                        uri = playable.audioUrl,
+                        mimeType = playable.mimeType,
+                        bitrateKbps = playable.bitrate?.div(1_000),
+                        expiresAtEpochMs = expiry,
+                        headers = playable.headers,
+                    ).also {
+                        streamCache[cacheKey] = CachedStream(it, expiry, "direct")
+                        lastDiagnostic = "InnerTubeX resolved ${playable.clientName} audio in ${elapsedMs} ms."
                     }
                 }
                 result

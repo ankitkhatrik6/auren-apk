@@ -103,6 +103,7 @@ interface LyricsProvider {
 interface DownloadRepository {
     fun observeDownloads(): Flow<List<DownloadItem>>
     suspend fun enqueueAuthorizedDownload(track: Track, authorizedUrl: String): Result<Unit>
+    suspend fun saveLocalTrack(track: Track): Result<Unit>
     suspend fun pause(trackCompositeKey: String)
     suspend fun resume(trackCompositeKey: String)
     suspend fun cancel(trackCompositeKey: String)

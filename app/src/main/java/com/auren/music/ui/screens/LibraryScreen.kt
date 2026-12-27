@@ -133,6 +133,7 @@ fun LibraryScreen(
     onResumeDownload: (String) -> Unit,
     onRetryDownload: (String) -> Unit,
     onDeleteDownload: (String) -> Unit,
+    onPlayDownload: (DownloadItem) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val extras = LocalAurenColors.current
@@ -490,6 +491,7 @@ fun LibraryScreen(
                         items(downloads, key = { "dl_${it.trackCompositeKey}" }) { dl ->
                             DownloadRow(
                                 item = dl,
+                                onPlay = { onPlayDownload(dl) },
                                 onPause = { onPauseDownload(dl.trackCompositeKey) },
                                 onResume = { onResumeDownload(dl.trackCompositeKey) },
                                 onRetry = { onRetryDownload(dl.trackCompositeKey) },
@@ -744,6 +746,7 @@ private fun SmartPlaylistsGrid(
 @Composable
 private fun DownloadRow(
     item: DownloadItem,
+    onPlay: () -> Unit,
     onPause: () -> Unit,
     onResume: () -> Unit,
     onRetry: () -> Unit,
@@ -754,7 +757,8 @@ private fun DownloadRow(
     LiquidGlassSurface(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 20.dp),
+            .padding(horizontal = 20.dp)
+            .clickable(enabled = item.state == DownloadState.COMPLETED, onClick = onPlay),
         shape = RoundedCornerShape(16.dp),
         tintAlpha = 0.06f,
         baseAlpha = 0.78f,

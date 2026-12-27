@@ -1,6 +1,8 @@
 package com.auren.music.data.repository
 
 import android.content.Context
+import android.net.Uri
+import com.auren.music.domain.model.ProviderId
 import com.auren.music.data.local.db.DownloadDao
 import com.auren.music.data.local.db.DownloadEntity
 import com.auren.music.data.local.toDomain
@@ -69,6 +71,41 @@ class AuthorizedDownloadRepository(
             startDownloadJob(entity)
             Result.success(Unit)
         }
+
+    override suspend fun saveLocalTrack(track: Track): Result<Unit> = withContext(Dispatchers.IO) {
+        runCatching {
+            require(track.providerId == ProviderId.LOCAL) { "Only local audio can be saved from this screen." }
+            val source = track.localUri?.let(Uri::parse) ?: error("Audio file is no longer available.")
+            val extension = source.lastPathSegment?.substringAfterLast('.', "audio")
+                ?.takeIf { it.matches(Regex("[A-Za-z0-9]{1,8}")) } ?: "audio"
+            val safeName = track.compositeKey.replace(Regex("[^a-zA-Z0-9._-]"), "_") + ".$extension"
+            val target = File(downloadsDir, safeName)
+            val input = if (source.scheme == "file") File(source.path!!).inputStream()
+                else context.contentResolver.openInputStream(source) ?: error("Could not read audio file.")
+            input.use { inStream -> target.outputStream().use { out -> inStream.copyTo(out) } }
+            require(target.length() > 0L) { "Audio file is empty." }
+            val savedArtwork = track.artworkUrl?.let { artworkUrl ->
+                runCatching {
+                    val parsed = Uri.parse(artworkUrl)
+                    if (parsed.scheme != "https" && parsed.scheme != "http") return@runCatching artworkUrl
+                    val artworkFile = File(downloadsDir, "${track.compositeKey.hashCode()}_cover.img")
+                    httpClient.newCall(Request.Builder().url(artworkUrl).build()).execute().use { response ->
+                        val body = response.body ?: return@use null
+                        if (!response.isSuccessful) return@use null
+                        body.byteStream().use { source -> artworkFile.outputStream().use { sink -> source.copyTo(sink) } }
+                    }
+                    if (artworkFile.exists() && artworkFile.length() > 0L) Uri.fromFile(artworkFile).toString() else artworkUrl
+                }.getOrDefault(artworkUrl)
+            }
+            val entity = DownloadEntity(
+                trackCompositeKey = track.compositeKey, title = track.title, artist = track.artist,
+                artworkUrl = savedArtwork, sourceUrl = source.toString(), localFilePath = target.absolutePath,
+                bytesDownloaded = target.length(), totalBytes = target.length(), state = DownloadState.COMPLETED.name,
+                errorMessage = null, updatedAtEpochMs = System.currentTimeMillis(),
+            )
+            downloadDao.upsert(entity)
+        }
+    }
 
     override suspend fun pause(trackCompositeKey: String) {
         activeJobs.remove(trackCompositeKey)?.cancel()

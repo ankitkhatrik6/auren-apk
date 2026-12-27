@@ -818,7 +818,13 @@ class AurenPlayerController(
             val currentItem = ctrl.currentMediaItem
             val override = if (current != null && currentItem?.localConfiguration?.uri?.scheme != PLACEHOLDER_SCHEME) {
                 currentItem?.localConfiguration?.uri?.let { uri ->
-                    mapOf(current.track.compositeKey to (uri to currentItem.localConfiguration?.mimeType))
+                    mapOf(
+                        current.track.compositeKey to ResolvedMediaOverride(
+                            uri,
+                            currentItem.localConfiguration?.mimeType,
+                            emptyMap(),
+                        ),
+                    )
                 } ?: emptyMap()
             } else emptyMap()
             syncQueueIntoExoPlayer(ctrl, updated, newIdx, override, forceRebuild = true, autoPlay = wasPlaying)

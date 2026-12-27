@@ -615,6 +615,22 @@ private fun AurenRoot(container: com.auren.music.di.AurenAppContainer) {
                                             onResumeDownload = libraryVm::resumeDownload,
                                             onRetryDownload = libraryVm::retryDownload,
                                             onDeleteDownload = libraryVm::deleteDownload,
+                                            onPlayDownload = { dl ->
+                                                val path = dl.localFilePath ?: return@LibraryScreen
+                                                val externalId = dl.trackCompositeKey.substringAfter(':')
+                                                container.playerController.playTrack(
+                                                    com.auren.music.domain.model.Track(
+                                                        id = externalId,
+                                                        providerId = com.auren.music.domain.model.ProviderId.LOCAL,
+                                                        externalId = externalId,
+                                                        title = dl.title,
+                                                        artist = dl.artist,
+                                                        artworkUrl = dl.artworkUrl,
+                                                        localUri = android.net.Uri.fromFile(java.io.File(path)).toString(),
+                                                        availability = com.auren.music.domain.model.TrackAvailability.LOCAL,
+                                                    ),
+                                                )
+                                            },
                                         )
                                         TopDestination.HISTORY -> HistoryScreen(
                                             entries = historyTimeline,
@@ -805,6 +821,7 @@ private fun AurenRoot(container: com.auren.music.di.AurenAppContainer) {
                         onGoToArtist = tr.artistId?.let { id -> { openArtistDetail(tr.providerId, id) } },
                         onGoToAlbum = tr.albumId?.let { id -> { openAlbumDetail(tr.providerId, id) } },
                         onShare = { shareTrack(tr) },
+                        onDownload = { libraryVm.downloadTrack(tr) },
                     )
                 }
 

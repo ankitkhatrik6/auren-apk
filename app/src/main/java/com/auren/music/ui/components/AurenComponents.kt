@@ -39,6 +39,7 @@ import androidx.compose.material.icons.automirrored.filled.PlaylistAdd
 import androidx.compose.material.icons.automirrored.filled.QueueMusic
 import androidx.compose.material.icons.filled.Album
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.FavoriteBorder
 import androidx.compose.material.icons.filled.FolderOpen
@@ -1117,6 +1118,7 @@ fun TrackOptionsSheet(
     onGoToArtist: (() -> Unit)?,
     onGoToAlbum: (() -> Unit)?,
     onShare: () -> Unit,
+    onDownload: () -> Unit,
 ) {
     ModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -1154,6 +1156,7 @@ fun TrackOptionsSheet(
                 null,
             ) { onDismiss(); onToggleFavorite() }
             SheetActionRow(Icons.AutoMirrored.Filled.PlaylistAdd, "Add to playlist", null) { onDismiss(); onAddToPlaylist() }
+            SheetActionRow(Icons.Filled.Download, "Save for offline", if (track.providerId == com.auren.music.domain.model.ProviderId.LOCAL) "Store audio in AUREN" else "Available for device audio files",) { onDismiss(); onDownload() }
             if (onGoToArtist != null) {
                 SheetActionRow(Icons.Filled.Person, "Open artist", null) { onDismiss(); onGoToArtist() }
             }

@@ -463,6 +463,18 @@ class LibraryViewModel(private val container: AurenAppContainer) : ViewModel() {
     fun cancelDownload(key: String) = viewModelScope.launch { container.downloadRepository.cancel(key) }
     fun retryDownload(key: String) = viewModelScope.launch { container.downloadRepository.retry(key) }
     fun deleteDownload(key: String) = viewModelScope.launch { container.downloadRepository.deleteDownloadedFile(key) }
+
+    fun downloadTrack(track: Track) {
+        viewModelScope.launch {
+            if (track.providerId != com.auren.music.domain.model.ProviderId.LOCAL) {
+                _statusMessage.value = "Offline downloads are available for audio files in your device library."
+                return@launch
+            }
+            container.downloadRepository.saveLocalTrack(track)
+                .onSuccess { _statusMessage.value = "Saved '${track.title}' for offline playback" }
+                .onFailure { _statusMessage.value = "Could not save track: ${it.message}" }
+        }
+    }
 }
 
 sealed interface DetailUiState {
