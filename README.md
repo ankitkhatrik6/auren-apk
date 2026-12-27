@@ -204,7 +204,7 @@ mindmap
 ### Build and install
 
 ```bash
-git clone https://github.com/ankitkhatrik6/AUREN.git
+git clone https://github.com/ankitkhatrik6/auren-apk.git
 cd AUREN
 ./gradlew assembleDebug   # build the debug APK
 ./gradlew installDebug    # install on a connected device
