@@ -8,14 +8,9 @@ on:
     branches: [ main, master ]
   workflow_dispatch:
     inputs:
-      publish_release:
-        description: "Build and publish a signed release APK (requires signing secrets)"
-        required: true
-        default: false
-        type: boolean
       release_tag:
         description: "GitHub Release tag, for example v1.0.0"
-        required: false
+        required: true
         type: string
 
 permissions:
@@ -45,7 +40,7 @@ jobs:
         run: ./gradlew :app:assembleDebug --no-daemon
 
   signed-release:
-    if: (github.event_name == 'workflow_dispatch' && inputs.publish_release) || (github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v'))
+    if: github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v'))
     needs: build-and-test
     runs-on: ubuntu-latest
     permissions:
