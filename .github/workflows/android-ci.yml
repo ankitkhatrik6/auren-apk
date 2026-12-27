@@ -9,7 +9,7 @@ on:
   workflow_dispatch:
     inputs:
       release_tag:
-        description: "GitHub Release tag, for example v1.0.0"
+        description: "GitHub Release tag, for example v1.1.0"
         required: true
         type: string
 
@@ -75,7 +75,7 @@ jobs:
             fi
           done
           if [ -z "$REQUESTED_TAG" ]; then
-            echo "Enter a release_tag such as v1.0.0 when publishing a release." >&2
+            echo "Enter a release_tag such as v1.1.0 when publishing a release." >&2
             exit 1
           fi
           if [[ ! "$REQUESTED_TAG" =~ ^[A-Za-z0-9._-]+$ ]]; then
@@ -126,30 +126,39 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           REQUESTED_TAG: ${{ inputs.release_tag || (startsWith(github.ref, 'refs/tags/v') && github.ref_name) }}
+          GH_REPO: ${{ github.repository }}
+          RELEASE_COMMIT: ${{ github.sha }}
         run: |
           set -euo pipefail
-          APK_PATH=app/build/outputs/apk/release/app-release.apk
-          if [ ! -s "$APK_PATH" ]; then
-            echo "No non-empty signed release APK found at $APK_PATH" >&2
+          SOURCE_APK=app/build/outputs/apk/release/app-release.apk
+          if [ ! -s "$SOURCE_APK" ]; then
+            echo "No non-empty signed release APK found at $SOURCE_APK" >&2
             exit 1
           fi
           TAG="$REQUESTED_TAG"
-          NOTES="Signed AUREN Android release APK built from commit ${{ github.sha }}."
-          if ! gh release view "$TAG" --repo "${{ github.repository }}" >/dev/null 2>&1; then
+          ASSET_NAME="AUREN-${TAG}.apk"
+          APK_PATH="$RUNNER_TEMP/$ASSET_NAME"
+          cp "$SOURCE_APK" "$APK_PATH"
+          NOTES="Signed AUREN Android release APK built from commit $RELEASE_COMMIT."
+
+          if ! gh release view "$TAG" --repo "$GH_REPO" >/dev/null 2>&1; then
             gh release create "$TAG" \
-              --repo "${{ github.repository }}" \
-              --target "${{ github.sha }}" \
+              --repo "$GH_REPO" \
+              --target "$RELEASE_COMMIT" \
               --title "AUREN $TAG" \
               --notes "$NOTES"
           fi
+
           gh release upload "$TAG" "$APK_PATH" \
-            --repo "${{ github.repository }}" \
+            --repo "$GH_REPO" \
             --clobber
-          ASSET_COUNT=$(gh release view "$TAG" --repo "${{ github.repository }}" --json assets --jq '.assets | length')
-          if [ "$ASSET_COUNT" -lt 1 ]; then
-            echo "Release asset upload verification failed (0 assets on $TAG)" >&2
+
+          ASSET_JSON=$(gh release view "$TAG" --repo "$GH_REPO" --json assets --jq ".assets[] | select(.name == \"$ASSET_NAME\") | [.name, .size] | @tsv")
+          if [ -z "$ASSET_JSON" ]; then
+            echo "Release asset upload verification failed: $ASSET_NAME is missing from $TAG" >&2
             exit 1
           fi
-          gh release edit "$TAG" --repo "${{ github.repository }}" \
+
+          gh release edit "$TAG" --repo "$GH_REPO" \
             --draft=false --prerelease=false --notes "$NOTES"
-          echo "Published signed $APK_PATH to release $TAG ($ASSET_COUNT asset(s))."
+          echo "Published and verified $ASSET_NAME on release $TAG ($ASSET_JSON)."

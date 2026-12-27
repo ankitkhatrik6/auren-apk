@@ -249,7 +249,7 @@ base64 -w 0 auren-release.jks > auren-release.jks.base64
 
 **3. Tag a release**
 
-Increase `versionCode` and update `versionName` in `app/build.gradle.kts`, commit, then create and push a matching tag (for example `v1.0.1`). Pushing a `v*` tag runs the signed release job. You can also select **AUREN Android CI → Run workflow**, choose the release branch, and enter a release tag; a manual run always attempts a signed release.
+Increase `versionCode` and update `versionName` in `app/build.gradle.kts`, commit, then create and push a matching tag (for example `v1.1.0`). Pushing a `v*` tag runs the signed release job. You can also select **AUREN Android CI → Run workflow**, choose the release branch, and enter a release tag; a manual run always attempts a signed release.
 
 The workflow builds `app-release.apk` and attaches it directly to a GitHub Release, with no Actions artifact and no external signing service. The keystore is decoded only into the runner's temporary directory.
 
@@ -257,6 +257,12 @@ The workflow builds `app-release.apk` and attaches it directly to a GitHub Relea
 
 > [!CAUTION]
 > Never commit the keystore or its base64 file. Keep a secure backup: losing the signing key prevents compatible future updates. Android only accepts an update with a higher version code and the same signing key.
+
+## How the app is put together
+
+AUREN is a native Kotlin application using Jetpack Compose and Material 3 for its interface. AndroidX Media3 handles playback and media sessions. Room stores library and journey data, while DataStore keeps preferences. Provider and repository boundaries keep local audio, music discovery, lyrics, and journey services separate from the screens that use them.
+
+Journey search and routing use public OpenStreetMap ecosystem services (Photon, Nominatim, and OSRM). These community services have their own usage policies and availability; they are not operated by AUREN.
 
 ## Music sources and rights
 
