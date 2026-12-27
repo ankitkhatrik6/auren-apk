@@ -47,6 +47,35 @@ The APK is written to `app/build/outputs/apk/debug/`. To install it on a connect
 
 Google Services configuration is optional for this build; Gradle warns when `google-services.json` is absent. No secrets or private service keys are required by the documented build steps.
 
+## GitHub Actions builds and signed releases
+
+The `AUREN Android CI` workflow runs unit tests and builds an unsigned debug APK on pushes and pull requests. Download the `auren-debug-*` artifact from the completed workflow run. Debug APKs are for development and are not suitable as production releases.
+
+To publish a signed APK without a paid signing service:
+
+1. Create a release keystore locally and keep it backed up. Android signing keys are needed to update the same installed app later.
+
+   ```bash
+   keytool -genkeypair -v -keystore auren-release.jks -alias auren \
+     -keyalg RSA -keysize 2048 -validity 10000
+   base64 -w 0 auren-release.jks > auren-release.jks.base64
+   ```
+
+2. In the GitHub repository, open **Settings → Secrets and variables → Actions → New repository secret** and add:
+
+   | Secret | Value |
+   | --- | --- |
+   | `ANDROID_KEYSTORE_BASE64` | Full contents of `auren-release.jks.base64` |
+   | `ANDROID_KEYSTORE_PASSWORD` | Keystore password |
+   | `ANDROID_KEY_ALIAS` | `auren`, or the alias you chose |
+   | `ANDROID_KEY_PASSWORD` | Password for that key |
+
+3. In **Actions**, select **AUREN Android CI → Run workflow**, choose the release branch, enter a unique tag such as `v1.0.0`, and set **publish_release** to `true`.
+
+The workflow builds `app-release.apk`, uploads it as a run artifact, and attaches it to a GitHub Release. The keystore is decoded only into the runner's temporary directory. Never commit the keystore or its base64 file; keep the original secure backup because losing the signing key prevents compatible future updates. The workflow uses GitHub Actions and GitHub Releases directly, with no external signing service.
+
+Before each subsequent app release, increase `versionCode` and update `versionName` in `app/build.gradle.kts`. Android only accepts an update when its version code is higher and its signing key matches the installed app.
+
 ## How the app is put together
 
 AUREN is a native Kotlin application using Jetpack Compose and Material 3 for its interface. AndroidX Media3 handles playback and media sessions. Room stores library and journey data, while DataStore keeps preferences. Provider and repository boundaries keep local audio, music discovery, lyrics, and journey services separate from the screens that use them.
