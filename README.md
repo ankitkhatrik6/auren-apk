@@ -70,11 +70,11 @@ To publish a signed APK without a paid signing service:
    | `ANDROID_KEY_ALIAS` | `auren`, or the alias you chose |
    | `ANDROID_KEY_PASSWORD` | Password for that key |
 
-3. In **Actions**, select **AUREN Android CI → Run workflow**, choose the release branch, enter a unique tag such as `v1.0.0`, and set **publish_release** to `true`.
+3. Increase `versionCode` and update `versionName` in `app/build.gradle.kts`, commit the version change, then create and push a matching tag (for example `v1.0.1`). Pushing a `v*` tag runs the signed release job automatically. You can also run **AUREN Android CI → Run workflow** and set **publish_release** to `true` with a release tag.
 
 The workflow builds `app-release.apk` and attaches it directly to a GitHub Release. It does not upload an Actions artifact. The keystore is decoded only into the runner's temporary directory. Never commit the keystore or its base64 file; keep the original secure backup because losing the signing key prevents compatible future updates. The workflow uses GitHub Actions and GitHub Releases directly, with no external signing service.
 
-Before each subsequent app release, increase `versionCode` and update `versionName` in `app/build.gradle.kts`. Android only accepts an update when its version code is higher and its signing key matches the installed app.
+Android only accepts an update when its version code is higher and its signing key matches the installed app.
 
 ## How the app is put together
 
