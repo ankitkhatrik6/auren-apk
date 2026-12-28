@@ -349,12 +349,18 @@ class AurenPlaybackService : MediaSessionService() {
                         val queueItem = savedTrackKey?.let { key ->
                             queueDao.getQueueItems().firstOrNull { it.trackCompositeKey == key }
                         }
+                        val effectiveTrackKey = savedTrackKey ?: existing?.currentTrackKey
+                        val effectivePos = if (savedPos > 0L || existing?.currentTrackKey != effectiveTrackKey) {
+                            savedPos
+                        } else {
+                            existing?.positionMs ?: 0L
+                        }
                         queueDao.savePlaybackState(
                             PlaybackStateEntity(
                                 id = 1,
                                 currentQueueId = queueItem?.queueId ?: existing?.currentQueueId,
-                                currentTrackKey = savedTrackKey ?: existing?.currentTrackKey,
-                                positionMs = savedPos,
+                                currentTrackKey = effectiveTrackKey,
+                                positionMs = effectivePos,
                                 repeatMode = existing?.repeatMode ?: RepeatMode.OFF.name,
                                 isShuffleEnabled = existing?.isShuffleEnabled ?: player.shuffleModeEnabled,
                                 updatedAtEpochMs = System.currentTimeMillis(),

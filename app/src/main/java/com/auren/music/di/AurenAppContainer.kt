@@ -28,6 +28,7 @@ import com.auren.music.domain.repository.MusicPlaybackRepository
 import com.auren.music.domain.repository.MusicPlaylistRepository
 import com.auren.music.domain.repository.MusicSearchRepository
 import com.auren.music.playback.AurenPlayerController
+import kotlinx.coroutines.flow.first
 import okhttp3.OkHttpClient
 import io.ktor.client.HttpClient as KtorHttpClient
 import io.ktor.client.engine.okhttp.OkHttp
@@ -174,6 +175,9 @@ class AurenAppContainer(context: Context) {
     }
 
     val database: AurenDatabase by lazy { AurenDatabase.getInstance(appContext) }
+    val networkMonitor: com.auren.music.data.network.NetworkMonitor by lazy {
+        com.auren.music.data.network.NetworkMonitor(appContext)
+    }
     val settingsStore: AurenSettingsStore by lazy { AurenSettingsStore(appContext) }
     val backupManager: BackupManager by lazy { BackupManager(database) }
     val playlistCoverManager: com.auren.music.data.local.PlaylistCoverManager by lazy {
@@ -254,6 +258,18 @@ class AurenAppContainer(context: Context) {
             lyricsEngine = lyricsEngine,
             paletteExtractor = paletteExtractor,
             settingsStore = settingsStore,
+            isOnlineCheck = { networkMonitor.isCurrentlyOnline() },
+            offlinePoolProvider = {
+                val downloads = runCatching {
+                    downloadRepository.observeDownloads().first()
+                        .filter { it.state == com.auren.music.domain.model.DownloadState.COMPLETED && !it.localFilePath.isNullOrBlank() }
+                        .map { it.toTrack() }
+                }.getOrDefault(emptyList())
+                val locals = runCatching {
+                    localAudioProvider.observeLocalTracks().first()
+                }.getOrDefault(emptyList())
+                (downloads + locals).distinctBy { it.compositeKey }
+            },
         )
     }
 

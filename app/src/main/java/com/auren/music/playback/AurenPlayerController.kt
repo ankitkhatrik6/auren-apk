@@ -185,6 +185,8 @@ class AurenPlayerController(
     private val lyricsEngine: LyricsEngine,
     private val paletteExtractor: ArtworkPaletteExtractor,
     private val settingsStore: AurenSettingsStore,
+    private val isOnlineCheck: () -> Boolean = { true },
+    private val offlinePoolProvider: (suspend () -> List<Track>)? = null,
 ) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private var controllerFuture: ListenableFuture<MediaController>? = null
@@ -203,6 +205,8 @@ class AurenPlayerController(
     private val recordedPlayKeys = mutableSetOf<String>()
     private var similarLoadJob: Job? = null
     private val similarLoadedFor = mutableSetOf<String>()
+    private var pendingRestorePositionMs: Long? = null
+    private var pendingRestoreTrackKey: String? = null
 
     private val _state = MutableStateFlow(PlayerUiState())
     val state: StateFlow<PlayerUiState> = _state.asStateFlow()
@@ -236,7 +240,12 @@ class AurenPlayerController(
                             durationMs = ctrl.duration.takeIf { duration -> duration > 0L } ?: it.durationMs,
                         )
                     }
-                    if (ctrl.mediaItemCount > 0) _positionMs.value = ctrl.currentPosition.coerceAtLeast(0L)
+                    if (ctrl.mediaItemCount > 0) {
+                        val livePos = ctrl.currentPosition.coerceAtLeast(0L)
+                        if (pendingRestorePositionMs == null || livePos > 0L) {
+                            _positionMs.value = livePos
+                        }
+                    }
                     Log.i(TAG, "MediaController connected; state=${ctrl.playbackState}, items=${ctrl.mediaItemCount}")
                     controllerReadyWaiters.toList().also { controllerReadyWaiters.clear() }.forEach { it() }
                 }.onFailure { error -> Log.e(TAG, "MediaController connection failed", error) }
@@ -252,9 +261,11 @@ class AurenPlayerController(
                 Log.i(TAG, "Media3 isPlaying=$isPlaying state=${player.playbackState} playWhenReady=${player.playWhenReady} item=${player.currentMediaItem?.mediaId}")
                 if (!isPlaying) {
                     val pos = player.currentPosition.coerceAtLeast(0L)
-                    _positionMs.value = pos
+                    if (pendingRestorePositionMs == null || pos > 0L) {
+                        _positionMs.value = pos
+                        persistPlaybackState(overridePositionMs = pos.takeIf { it > 0L })
+                    }
                     restoreArtistMetadataIfNeeded(player)
-                    persistPlaybackState()
                 } else {
                     _state.value.currentTrack?.let { track ->
                         if (recordedPlayKeys.add(track.compositeKey)) {
@@ -274,10 +285,28 @@ class AurenPlayerController(
                 }
                 _state.update { it.copy(isBuffering = isBuffering, durationMs = newDur) }
                 Log.i(TAG, "Media3 state=$playbackState playWhenReady=${player.playWhenReady} item=${player.currentMediaItem?.mediaId}")
+                if (playbackState == Player.STATE_READY) {
+                    val restoreMs = pendingRestorePositionMs
+                    val restoreKey = pendingRestoreTrackKey
+                    if (restoreMs != null && restoreMs > 0L && (restoreKey == null || player.currentMediaItem?.mediaId == restoreKey)) {
+                        if (player.currentPosition < (restoreMs - 1_500L).coerceAtLeast(0L)) {
+                            runCatching { player.seekTo(restoreMs) }
+                            _positionMs.value = restoreMs
+                        } else {
+                            pendingRestorePositionMs = null
+                            pendingRestoreTrackKey = null
+                        }
+                    }
+                }
                 if (playbackState == Player.STATE_ENDED) {
-                    // Only fires after ExoPlayer finishes its real queue (or repeats are OFF).
+                    val s = _state.value
                     _state.update { it.copy(isPlaying = false, isBuffering = false) }
-                    persistPlaybackState()
+                    if (s.repeatMode == RepeatMode.OFF && s.currentTrack != null) {
+                        // Never stop silently at queue end: pull fresh similar tracks (or offline songs) and continue.
+                        enqueueSimilarTracks(s.currentTrack!!, forceAutoResumeOnEnd = true)
+                    } else {
+                        persistPlaybackState()
+                    }
                 }
             }
 
@@ -318,6 +347,8 @@ class AurenPlayerController(
 
                     if (changed) {
                         lastNotifLyricLine = null
+                        pendingRestorePositionMs = null
+                        pendingRestoreTrackKey = null
                         _positionMs.value = 0L
                         _state.update {
                             it.copy(
@@ -328,9 +359,9 @@ class AurenPlayerController(
                             )
                         }
                         loadMetadataSideEffects(item.track)
-                        persistPlaybackState()
+                        persistPlaybackState(overridePositionMs = 0L)
                     }
-                    if (idx >= queue.lastIndex - 1) enqueueSimilarTracks(item.track)
+                    if (idx >= queue.lastIndex - 2) enqueueSimilarTracks(item.track)
                     if (isPlaceholder) {
                         resolveTrackAtIndex(idx, autoPlay = true)
                     }
@@ -422,6 +453,11 @@ class AurenPlayerController(
             }
             loadMetadataSideEffects(queue[idx].track)
             val resumePosition = playback?.positionMs ?: 0L
+            if (resumePosition > 0L) {
+                pendingRestorePositionMs = resumePosition
+                pendingRestoreTrackKey = queue[idx].track.compositeKey
+                _positionMs.value = resumePosition
+            }
             if (mediaController?.mediaItemCount == 0 || mediaController == null) {
                 // Rebuild a paused player timeline at the last saved position after process death.
                 playIndex(idx, autoPlay = false, rebuildTimeline = true, startPositionMs = resumePosition)
@@ -436,6 +472,8 @@ class AurenPlayerController(
         }
         val targetIdx = items.indexOfFirst { it.track.compositeKey == track.compositeKey }.coerceAtLeast(0)
         originalQueueOrder = items
+        pendingRestorePositionMs = null
+        pendingRestoreTrackKey = null
         _positionMs.value = 0L
         lastNotifLyricLine = null
         _state.update {
@@ -449,7 +487,7 @@ class AurenPlayerController(
         }
         persistQueue(items)
         playIndex(targetIdx, autoPlay = true, rebuildTimeline = true)
-        if (targetIdx >= items.lastIndex - 1) enqueueSimilarTracks(items[targetIdx].track)
+        if (targetIdx >= items.lastIndex - 2) enqueueSimilarTracks(items[targetIdx].track)
     }
 
     fun playQueueItemAt(index: Int) {
@@ -806,8 +844,11 @@ class AurenPlayerController(
         val ctrl = mediaController
         val maxDur = ctrl?.duration?.takeIf { it > 0L } ?: _state.value.durationMs
         val clamped = if (maxDur > 0L) positionMs.coerceIn(0L, maxDur) else positionMs.coerceAtLeast(0L)
+        pendingRestorePositionMs = null
+        pendingRestoreTrackKey = null
         ctrl?.seekTo(clamped)
         _positionMs.value = clamped
+        persistPlaybackState(overridePositionMs = clamped)
         if (ctrl?.isPlaying == true) {
             pushNotificationLyricForPosition(clamped, forceUpdate = true)
         }
@@ -1172,21 +1213,90 @@ class AurenPlayerController(
         }
     }
 
-    private fun enqueueSimilarTracks(seed: Track) {
-        if (seed.providerId == ProviderId.LOCAL || seed.compositeKey in similarLoadedFor) return
+    private fun enqueueSimilarTracks(seed: Track, forceAutoResumeOnEnd: Boolean = false) {
         if (similarLoadJob?.isActive == true) return
+        if (!forceAutoResumeOnEnd && seed.compositeKey in similarLoadedFor) return
+
         similarLoadJob = scope.launch {
-            val related = metadataRepo.getRelatedTracks(seed).getOrDefault(emptyList())
-                .asSequence()
-                .filter { it.compositeKey != seed.compositeKey }
-                .filterNot { candidate -> _state.value.queue.any { it.track.compositeKey == candidate.compositeKey } }
+            val existingKeys = _state.value.queue.map { it.track.compositeKey }.toSet()
+            val candidates = mutableListOf<Track>()
+
+            if (isOnlineCheck() && seed.providerId != ProviderId.LOCAL) {
+                val seedPool = buildList {
+                    add(seed)
+                    addAll(_state.value.queue.takeLast(3).reversed().map { it.track }.filter { it.providerId != ProviderId.LOCAL })
+                }.distinctBy { it.compositeKey }.take(3)
+
+                for (s in seedPool) {
+                    val related = runCatching {
+                        metadataRepo.getRelatedTracks(s).getOrDefault(emptyList())
+                    }.getOrDefault(emptyList())
+                        .filter { it.compositeKey != s.compositeKey && it.compositeKey !in existingKeys }
+                        .distinctBy { it.compositeKey }
+                    candidates.addAll(related)
+                    if (candidates.distinctBy { it.compositeKey }.size >= 10) break
+                }
+            }
+
+            // Fallback seamlessly to downloaded & local library songs when offline or remote returned empty.
+            if (candidates.isEmpty() && offlinePoolProvider != null) {
+                val offlinePool = runCatching { offlinePoolProvider.invoke() }.getOrDefault(emptyList())
+                    .filter { it.compositeKey !in existingKeys }
+                    .distinctBy { it.compositeKey }
+                // Prioritize same artist first, then shuffled unplayed tracks.
+                val sameArtist = offlinePool.filter { it.artist.equals(seed.artist, ignoreCase = true) }
+                val others = offlinePool.filterNot { it.artist.equals(seed.artist, ignoreCase = true) }.shuffled()
+                candidates.addAll((sameArtist + others))
+            }
+
+            val toAppend = candidates
+                .filter { it.compositeKey !in existingKeys }
                 .distinctBy { it.compositeKey }
                 .take(10)
-                .toList()
-            if (related.isNotEmpty()) {
+
+            if (toAppend.isNotEmpty()) {
                 similarLoadedFor += seed.compositeKey
-                related.forEach(::addToQueue)
+                appendTracksToQueue(
+                    tracks = toAppend,
+                    autoResumeIfEnded = forceAutoResumeOnEnd || mediaController?.playbackState == Player.STATE_ENDED,
+                )
+            } else if (forceAutoResumeOnEnd) {
+                persistPlaybackState()
             }
+        }
+    }
+
+    private fun appendTracksToQueue(tracks: List<Track>, autoResumeIfEnded: Boolean) {
+        if (tracks.isEmpty()) return
+        val current = _state.value.queue
+        val existingKeys = current.map { it.track.compositeKey }.toSet()
+        val uniqueNew = tracks.filter { it.compositeKey !in existingKeys }.distinctBy { it.compositeKey }
+        if (uniqueNew.isEmpty()) return
+        val firstNewIndex = current.size
+        val newItems = uniqueNew.mapIndexed { offset, tr ->
+            QueueItem(UUID.randomUUID().toString(), tr, current.size + offset)
+        }
+        val updated = current + newItems
+        originalQueueOrder = originalQueueOrder + newItems
+        val idx = if (_state.value.currentIndex < 0) 0 else _state.value.currentIndex
+        _state.update { it.copy(queue = updated, currentIndex = idx) }
+        mediaController?.let { ctrl ->
+            if (loadedQueueIds.isNotEmpty() && loadedQueueIds.size == current.size) {
+                val mediaItems = uniqueNew.map { track ->
+                    val uri = if (track.providerId == ProviderId.LOCAL && !track.localUri.isNullOrBlank()) {
+                        Uri.parse(track.localUri)
+                    } else {
+                        Uri.parse("$PLACEHOLDER_SCHEME://resolve/${Uri.encode(track.compositeKey)}")
+                    }
+                    buildMediaItem(track, uri, null)
+                }
+                ctrl.addMediaItems(mediaItems)
+                loadedQueueIds = updated.map { it.queueId }
+            }
+        }
+        persistQueue(updated)
+        if (autoResumeIfEnded && firstNewIndex in updated.indices) {
+            playQueueItemAt(firstNewIndex)
         }
     }
 
@@ -1210,12 +1320,23 @@ class AurenPlayerController(
 
     private fun persistPlaybackState(overridePositionMs: Long? = null) {
         val s = _state.value
-        val livePos = mediaController?.let { ctrl ->
-            if (ctrl.mediaItemCount > 0 && ctrl.currentMediaItem?.localConfiguration?.uri?.scheme != PLACEHOLDER_SCHEME) {
-                ctrl.currentPosition.coerceAtLeast(0L)
+        val ctrl = mediaController
+        val livePos = ctrl?.let {
+            if (it.playbackState != Player.STATE_IDLE &&
+                it.mediaItemCount > 0 &&
+                it.currentMediaItem?.localConfiguration?.uri?.scheme != PLACEHOLDER_SCHEME
+            ) {
+                it.currentPosition.coerceAtLeast(0L)
             } else null
         }
-        val pos = overridePositionMs ?: livePos ?: _positionMs.value
+        // Guard against clobbering a pending restored timestamp with 0L while ExoPlayer prepares.
+        val pos = overridePositionMs
+            ?: pendingRestorePositionMs?.takeIf { it > 0L && (livePos == null || livePos == 0L) }
+            ?: livePos
+            ?: _positionMs.value
+        if (pos == 0L && pendingRestorePositionMs != null && pendingRestorePositionMs!! > 0L) {
+            return
+        }
         scope.launch {
             queueDao.savePlaybackState(
                 PlaybackStateEntity(

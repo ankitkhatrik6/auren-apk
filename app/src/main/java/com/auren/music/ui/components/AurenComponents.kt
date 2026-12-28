@@ -10,6 +10,7 @@ import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -56,6 +57,8 @@ import androidx.compose.material.icons.filled.QueueMusic
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Share
+import androidx.compose.material.icons.filled.SkipNext
+import androidx.compose.material.icons.filled.SkipPrevious
 import androidx.compose.material.icons.filled.WifiOff
 import androidx.compose.material.icons.outlined.History
 import androidx.compose.material.icons.outlined.Home
@@ -430,6 +433,9 @@ fun FloatingBottomChrome(
     onNext: () -> Unit,
     modifier: Modifier = Modifier,
     miniPlayerStyle: MiniPlayerStyle = MiniPlayerStyle.MODERN,
+    isFavorite: Boolean = false,
+    onPrevious: () -> Unit = {},
+    onToggleFavorite: () -> Unit = {},
 ) {
     val extras = LocalAurenColors.current
     Column(
@@ -443,8 +449,9 @@ fun FloatingBottomChrome(
         if (activeTrack != null) {
             val horizontalPad = when (miniPlayerStyle) {
                 MiniPlayerStyle.FLAT -> 0.dp
+                MiniPlayerStyle.MODERN -> 12.dp
                 MiniPlayerStyle.FLOATING -> 22.dp
-                MiniPlayerStyle.MODERN, MiniPlayerStyle.ROUNDED -> 14.dp
+                MiniPlayerStyle.ROUNDED -> 16.dp
             }
             AurenMiniPlayerBar(
                 style = miniPlayerStyle,
@@ -457,9 +464,13 @@ fun FloatingBottomChrome(
                 durationMs = playerState.durationMs,
                 positionMsFlow = positionMsFlow,
                 accentColor = extras.adaptive.vibrant,
+                isFavorite = isFavorite,
                 onOpenPlayer = onOpenPlayer,
                 onTogglePlayPause = onTogglePlayPause,
                 onOpenQueue = onOpenQueue,
+                onPrevious = onPrevious,
+                onNext = onNext,
+                onToggleFavorite = onToggleFavorite,
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(horizontal = horizontalPad)
@@ -612,156 +623,19 @@ fun AurenMiniPlayerBar(
     onOpenQueue: () -> Unit,
     modifier: Modifier = Modifier,
     enableBlur: Boolean = true,
+    isFavorite: Boolean = false,
+    onPrevious: () -> Unit = {},
+    onNext: () -> Unit = {},
+    onToggleFavorite: () -> Unit = {},
 ) {
     val extras = LocalAurenColors.current
     val interaction = remember { MutableInteractionSource() }
     val heightDp = when (style) {
-        MiniPlayerStyle.FLAT -> 60.dp
-        MiniPlayerStyle.MODERN -> 64.dp
-        MiniPlayerStyle.FLOATING -> 60.dp
+        MiniPlayerStyle.FLAT -> 58.dp
+        MiniPlayerStyle.MODERN -> 66.dp
+        MiniPlayerStyle.FLOATING -> 62.dp
         MiniPlayerStyle.ROUNDED -> 60.dp
     }
-    val artworkSize = if (style == MiniPlayerStyle.ROUNDED || style == MiniPlayerStyle.FLOATING) 42.dp else 44.dp
-    val artworkRadius = when (style) {
-        MiniPlayerStyle.FLAT -> 6.dp
-        MiniPlayerStyle.MODERN -> 12.dp
-        MiniPlayerStyle.FLOATING -> 14.dp
-        MiniPlayerStyle.ROUNDED -> 21.dp
-    }
-    val isCircularArt = style == MiniPlayerStyle.ROUNDED
-
-    val innerContent: @Composable () -> Unit = {
-        Box(modifier = Modifier.fillMaxSize()) {
-            Row(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(
-                        start = when (style) {
-                            MiniPlayerStyle.FLAT -> 14.dp
-                            MiniPlayerStyle.ROUNDED -> 9.dp
-                            else -> 10.dp
-                        },
-                        end = if (style == MiniPlayerStyle.FLAT) 8.dp else 4.dp,
-                    ),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Box(
-                    modifier = Modifier.size(artworkSize),
-                ) {
-                    AurenArtwork(
-                        url = artworkUrl,
-                        contentDescription = stringResource(R.string.cd_artwork),
-                        cornerRadius = artworkRadius,
-                        isCircular = isCircularArt,
-                        targetSizePx = 220,
-                        modifier = Modifier.fillMaxSize(),
-                    )
-                }
-                Spacer(Modifier.width(12.dp))
-                Column(
-                    modifier = Modifier.weight(1f),
-                    verticalArrangement = Arrangement.Center,
-                ) {
-                    Text(
-                        text = title,
-                        style = MaterialTheme.typography.titleMedium.copy(
-                            fontSize = 14.sp,
-                            shadow = AurenGlassTextShadow,
-                        ),
-                        color = AurenTextPrimary,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                    Text(
-                        text = subtitle,
-                        style = MaterialTheme.typography.bodySmall.copy(
-                            shadow = AurenGlassTextShadow,
-                        ),
-                        color = if (isNoticeWarning) extras.warning else AurenTextSecondary,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                    if (style == MiniPlayerStyle.ROUNDED) {
-                        Spacer(Modifier.height(4.dp))
-                        MiniPlayerProgressBar(
-                            positionMsFlow = positionMsFlow,
-                            durationMs = durationMs,
-                            accentColor = accentColor,
-                            modifier = Modifier.fillMaxWidth(0.92f),
-                        )
-                    }
-                }
-                if (isResolvingStream) {
-                    CircularProgressIndicator(
-                        modifier = Modifier
-                            .padding(horizontal = 12.dp)
-                            .size(20.dp),
-                        strokeWidth = 2.dp,
-                        color = accentColor,
-                    )
-                } else {
-                    IconButton(
-                        onClick = onTogglePlayPause,
-                        modifier = Modifier.testTag("mini_play_pause"),
-                    ) {
-                        ShadowedGlassIcon(
-                            imageVector = if (isPlaying) Icons.Filled.Pause else Icons.Filled.PlayArrow,
-                            contentDescription = stringResource(
-                                if (isPlaying) R.string.cd_pause else R.string.cd_play
-                            ),
-                            tint = if (style == MiniPlayerStyle.FLOATING) accentColor else AurenTextPrimary,
-                            modifier = Modifier.size(24.dp),
-                        )
-                    }
-                }
-                IconButton(
-                    onClick = onOpenQueue,
-                    modifier = Modifier.testTag("mini_queue"),
-                ) {
-                    ShadowedGlassIcon(
-                        imageVector = Icons.AutoMirrored.Filled.QueueMusic,
-                        contentDescription = stringResource(R.string.cd_queue),
-                        tint = AurenTextSecondary,
-                        modifier = Modifier.size(21.dp),
-                    )
-                }
-            }
-
-            // Progress track positioning tailored to each silhouette
-            when (style) {
-                MiniPlayerStyle.FLAT -> {
-                    MiniPlayerProgressBar(
-                        positionMsFlow = positionMsFlow,
-                        durationMs = durationMs,
-                        accentColor = accentColor,
-                        modifier = Modifier.align(Alignment.BottomStart),
-                    )
-                }
-                MiniPlayerStyle.MODERN -> {
-                    MiniPlayerProgressBar(
-                        positionMsFlow = positionMsFlow,
-                        durationMs = durationMs,
-                        accentColor = accentColor,
-                        modifier = Modifier
-                            .align(Alignment.BottomStart)
-                            .padding(horizontal = 26.dp),
-                    )
-                }
-                MiniPlayerStyle.FLOATING -> {
-                    MiniPlayerProgressBar(
-                        positionMsFlow = positionMsFlow,
-                        durationMs = durationMs,
-                        accentColor = accentColor,
-                        modifier = Modifier
-                            .align(Alignment.BottomStart)
-                            .padding(horizontal = 24.dp),
-                    )
-                }
-                MiniPlayerStyle.ROUNDED -> Unit // Centered inline under title/artist so pill stays crisp
-            }
-        }
-    }
-
     val clickableModifier = modifier
         .height(heightDp)
         .aurenPressScale(interaction, 0.985f)
@@ -772,58 +646,259 @@ fun AurenMiniPlayerBar(
         )
 
     when (style) {
+        // 1. FLAT: Edge-to-edge solid dock bar, full-width top scrub line, square art, Prev / Play / Next
         MiniPlayerStyle.FLAT -> {
             Box(
                 modifier = clickableModifier
                     .background(
                         Brush.horizontalGradient(
                             colors = listOf(
-                                accentColor.copy(alpha = 0.16f),
-                                Color(0xFF101014).copy(alpha = 0.96f),
-                                Color(0xFF0C0C10).copy(alpha = 0.98f),
+                                accentColor.copy(alpha = 0.22f),
+                                Color(0xFF0E0E12).copy(alpha = 0.97f),
+                                Color(0xFF09090C).copy(alpha = 0.99f),
                             ),
                         ),
                     )
-                    .border(width = 0.5.dp, color = Color.White.copy(alpha = 0.10f), shape = RoundedCornerShape(0.dp)),
+                    .border(0.5.dp, Color.White.copy(alpha = 0.12f), RoundedCornerShape(0.dp)),
             ) {
-                innerContent()
+                MiniPlayerProgressBar(
+                    positionMsFlow = positionMsFlow,
+                    durationMs = durationMs,
+                    accentColor = accentColor,
+                    modifier = Modifier.align(Alignment.TopStart),
+                )
+                Row(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(start = 10.dp, end = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    AurenArtwork(
+                        url = artworkUrl,
+                        contentDescription = stringResource(R.string.cd_artwork),
+                        cornerRadius = 4.dp,
+                        targetSizePx = 220,
+                        modifier = Modifier.size(40.dp),
+                    )
+                    Spacer(Modifier.width(12.dp))
+                    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.Center) {
+                        Text(
+                            text = title,
+                            style = MaterialTheme.typography.titleMedium.copy(fontSize = 13.5.sp, fontWeight = FontWeight.SemiBold),
+                            color = Color.White,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        Text(
+                            text = subtitle,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = if (isNoticeWarning) extras.warning else Color.White.copy(alpha = 0.72f),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                    IconButton(onClick = onPrevious, modifier = Modifier.testTag("mini_prev")) {
+                        Icon(Icons.Filled.SkipPrevious, stringResource(R.string.cd_previous), tint = Color.White.copy(alpha = 0.9f), modifier = Modifier.size(21.dp))
+                    }
+                    if (isResolvingStream) {
+                        CircularProgressIndicator(modifier = Modifier.padding(horizontal = 12.dp).size(18.dp), strokeWidth = 2.dp, color = accentColor)
+                    } else {
+                        IconButton(onClick = onTogglePlayPause, modifier = Modifier.testTag("mini_play_pause")) {
+                            Icon(
+                                imageVector = if (isPlaying) Icons.Filled.Pause else Icons.Filled.PlayArrow,
+                                contentDescription = stringResource(if (isPlaying) R.string.cd_pause else R.string.cd_play),
+                                tint = Color.White,
+                                modifier = Modifier.size(25.dp),
+                            )
+                        }
+                    }
+                    IconButton(onClick = onNext, modifier = Modifier.testTag("mini_next")) {
+                        Icon(Icons.Filled.SkipNext, stringResource(R.string.cd_next), tint = Color.White.copy(alpha = 0.9f), modifier = Modifier.size(21.dp))
+                    }
+                }
             }
         }
+
+        // 2. MODERN: Rounded-square frosted glass card (16.dp), Heart / Play-Pause, bottom inset bar
         MiniPlayerStyle.MODERN -> {
             GlassView(
                 modifier = clickableModifier,
-                shape = RoundedCornerShape(32.dp),
+                shape = RoundedCornerShape(16.dp),
                 glassEffectStyle = GlassEffectStyle.CLEAR,
                 isInteractive = true,
                 tintColor = Color.White,
-                tintAlpha = 0.04f,
-                baseAlpha = 0.18f,
+                tintAlpha = 0.05f,
+                baseAlpha = 0.22f,
                 elevated = false,
-                borderAlpha = 0.12f,
+                borderAlpha = 0.14f,
                 darkScrimAlpha = 0f,
                 enableBlur = enableBlur,
             ) {
-                innerContent()
+                Box(modifier = Modifier.fillMaxSize()) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .padding(start = 10.dp, end = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        AurenArtwork(
+                            url = artworkUrl,
+                            contentDescription = stringResource(R.string.cd_artwork),
+                            cornerRadius = 11.dp,
+                            targetSizePx = 220,
+                            modifier = Modifier.size(46.dp),
+                        )
+                        Spacer(Modifier.width(12.dp))
+                        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.Center) {
+                            Text(
+                                text = title,
+                                style = MaterialTheme.typography.titleMedium.copy(fontSize = 14.sp, shadow = AurenGlassTextShadow),
+                                color = Color.White,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            Text(
+                                text = subtitle,
+                                style = MaterialTheme.typography.bodySmall.copy(shadow = AurenGlassTextShadow),
+                                color = if (isNoticeWarning) extras.warning else Color.White.copy(alpha = 0.78f),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                        IconButton(onClick = onToggleFavorite, modifier = Modifier.testTag("mini_favorite")) {
+                            ShadowedGlassIcon(
+                                imageVector = if (isFavorite) Icons.Filled.Favorite else Icons.Filled.FavoriteBorder,
+                                contentDescription = stringResource(R.string.cd_favorite),
+                                tint = if (isFavorite) accentColor else Color.White.copy(alpha = 0.85f),
+                                modifier = Modifier.size(20.dp),
+                            )
+                        }
+                        if (isResolvingStream) {
+                            CircularProgressIndicator(modifier = Modifier.padding(horizontal = 12.dp).size(20.dp), strokeWidth = 2.dp, color = accentColor)
+                        } else {
+                            IconButton(onClick = onTogglePlayPause, modifier = Modifier.testTag("mini_play_pause")) {
+                                ShadowedGlassIcon(
+                                    imageVector = if (isPlaying) Icons.Filled.Pause else Icons.Filled.PlayArrow,
+                                    contentDescription = stringResource(if (isPlaying) R.string.cd_pause else R.string.cd_play),
+                                    tint = Color.White,
+                                    modifier = Modifier.size(24.dp),
+                                )
+                            }
+                        }
+                    }
+                    MiniPlayerProgressBar(
+                        positionMsFlow = positionMsFlow,
+                        durationMs = durationMs,
+                        accentColor = accentColor,
+                        modifier = Modifier
+                            .align(Alignment.BottomStart)
+                            .padding(horizontal = 14.dp, vertical = 2.dp),
+                    )
+                }
             }
         }
+
+        // 3. FLOATING: Detached lifted pill (28.dp) with accent glow, solid accent Play badge + Next
         MiniPlayerStyle.FLOATING -> {
             GlassView(
                 modifier = clickableModifier,
-                shape = RoundedCornerShape(30.dp),
+                shape = RoundedCornerShape(28.dp),
                 glassEffectStyle = GlassEffectStyle.CLEAR,
                 isInteractive = true,
-                tintColor = Color.White,
-                tintAlpha = 0.04f,
-                baseAlpha = 0.18f,
-                elevated = false,
-                borderAlpha = 0.12f,
+                tintColor = accentColor,
+                tintAlpha = 0.08f,
+                baseAlpha = 0.22f,
+                elevated = true,
+                borderAlpha = 0.20f,
                 darkScrimAlpha = 0f,
                 enableBlur = enableBlur,
             ) {
-                innerContent()
+                Box(modifier = Modifier.fillMaxSize()) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .padding(start = 8.dp, end = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(44.dp)
+                                .border(1.2.dp, accentColor.copy(alpha = 0.55f), RoundedCornerShape(14.dp))
+                                .padding(2.dp),
+                        ) {
+                            AurenArtwork(
+                                url = artworkUrl,
+                                contentDescription = stringResource(R.string.cd_artwork),
+                                cornerRadius = 12.dp,
+                                targetSizePx = 220,
+                                modifier = Modifier.fillMaxSize(),
+                            )
+                        }
+                        Spacer(Modifier.width(12.dp))
+                        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.Center) {
+                            Text(
+                                text = title,
+                                style = MaterialTheme.typography.titleMedium.copy(fontSize = 14.sp, fontWeight = FontWeight.SemiBold, shadow = AurenGlassTextShadow),
+                                color = Color.White,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            Text(
+                                text = subtitle,
+                                style = MaterialTheme.typography.bodySmall.copy(shadow = AurenGlassTextShadow),
+                                color = if (isNoticeWarning) extras.warning else Color.White.copy(alpha = 0.82f),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                        IconButton(onClick = onNext, modifier = Modifier.testTag("mini_next")) {
+                            ShadowedGlassIcon(
+                                imageVector = Icons.Filled.SkipNext,
+                                contentDescription = stringResource(R.string.cd_next),
+                                tint = Color.White.copy(alpha = 0.90f),
+                                modifier = Modifier.size(22.dp),
+                            )
+                        }
+                        Box(
+                            modifier = Modifier
+                                .size(40.dp)
+                                .clip(CircleShape)
+                                .background(accentColor)
+                                .clickable(onClick = onTogglePlayPause)
+                                .testTag("mini_play_pause"),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            if (isResolvingStream) {
+                                CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp, color = Color(0xFF0A0A0B))
+                            } else {
+                                Icon(
+                                    imageVector = if (isPlaying) Icons.Filled.Pause else Icons.Filled.PlayArrow,
+                                    contentDescription = stringResource(if (isPlaying) R.string.cd_pause else R.string.cd_play),
+                                    tint = Color(0xFF0A0A0B),
+                                    modifier = Modifier.size(22.dp),
+                                )
+                            }
+                        }
+                    }
+                }
             }
         }
+
+        // 4. ROUNDED: True capsule pill with spinning circular vinyl art, circular progress ring Play + Queue
         MiniPlayerStyle.ROUNDED -> {
+            val spinTransition = rememberInfiniteTransition(label = "mini_vinyl_spin")
+            val spinDeg by spinTransition.animateFloat(
+                initialValue = 0f,
+                targetValue = 360f,
+                animationSpec = infiniteRepeatable(
+                    animation = tween(durationMillis = 12_000, easing = LinearEasing),
+                    repeatMode = RepeatMode.Restart,
+                ),
+                label = "mini_vinyl_deg",
+            )
+            val positionMs by positionMsFlow.collectAsStateWithLifecycle()
+            val ringProgress = if (durationMs > 0L) (positionMs.toFloat() / durationMs.toFloat()).coerceIn(0f, 1f) else 0f
+
             GlassView(
                 modifier = clickableModifier,
                 shape = CircleShape,
@@ -833,11 +908,104 @@ fun AurenMiniPlayerBar(
                 tintAlpha = 0.04f,
                 baseAlpha = 0.18f,
                 elevated = false,
-                borderAlpha = 0.12f,
+                borderAlpha = 0.14f,
                 darkScrimAlpha = 0f,
                 enableBlur = enableBlur,
             ) {
-                innerContent()
+                Row(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(start = 8.dp, end = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(44.dp)
+                            .graphicsLayer { rotationZ = if (isPlaying) spinDeg else 0f }
+                            .clip(CircleShape)
+                            .border(1.dp, Color.White.copy(alpha = 0.22f), CircleShape),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        AurenArtwork(
+                            url = artworkUrl,
+                            contentDescription = stringResource(R.string.cd_artwork),
+                            isCircular = true,
+                            targetSizePx = 220,
+                            modifier = Modifier.fillMaxSize(),
+                        )
+                        Box(
+                            modifier = Modifier
+                                .size(9.dp)
+                                .clip(CircleShape)
+                                .background(Color(0xFF0A0A0C))
+                                .border(0.8.dp, Color.White.copy(alpha = 0.45f), CircleShape),
+                        )
+                    }
+                    Spacer(Modifier.width(12.dp))
+                    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.Center) {
+                        Text(
+                            text = title,
+                            style = MaterialTheme.typography.titleMedium.copy(fontSize = 13.5.sp, shadow = AurenGlassTextShadow),
+                            color = Color.White,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        Text(
+                            text = subtitle,
+                            style = MaterialTheme.typography.bodySmall.copy(shadow = AurenGlassTextShadow),
+                            color = if (isNoticeWarning) extras.warning else Color.White.copy(alpha = 0.78f),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                    Box(
+                        modifier = Modifier
+                            .size(42.dp)
+                            .clip(CircleShape)
+                            .clickable(onClick = onTogglePlayPause)
+                            .testTag("mini_play_pause"),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Canvas(modifier = Modifier.fillMaxSize().padding(3.dp)) {
+                            val stroke = androidx.compose.ui.graphics.drawscope.Stroke(
+                                width = 2.4.dp.toPx(),
+                                cap = androidx.compose.ui.graphics.StrokeCap.Round,
+                            )
+                            drawArc(
+                                color = Color.White.copy(alpha = 0.20f),
+                                startAngle = 0f,
+                                sweepAngle = 360f,
+                                useCenter = false,
+                                style = stroke,
+                            )
+                            drawArc(
+                                color = accentColor,
+                                startAngle = -90f,
+                                sweepAngle = ringProgress * 360f,
+                                useCenter = false,
+                                style = stroke,
+                            )
+                        }
+                        if (isResolvingStream) {
+                            CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 1.8.dp, color = accentColor)
+                        } else {
+                            ShadowedGlassIcon(
+                                imageVector = if (isPlaying) Icons.Filled.Pause else Icons.Filled.PlayArrow,
+                                contentDescription = stringResource(if (isPlaying) R.string.cd_pause else R.string.cd_play),
+                                tint = Color.White,
+                                modifier = Modifier.size(20.dp),
+                            )
+                        }
+                    }
+                    IconButton(onClick = onOpenQueue, modifier = Modifier.testTag("mini_queue")) {
+                        ShadowedGlassIcon(
+                            imageVector = Icons.AutoMirrored.Filled.QueueMusic,
+                            contentDescription = stringResource(R.string.cd_queue),
+                            tint = Color.White.copy(alpha = 0.85f),
+                            modifier = Modifier.size(20.dp),
+                        )
+                    }
+                }
             }
         }
     }

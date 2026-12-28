@@ -25,6 +25,8 @@ import com.auren.music.journey.JourneyTrackingService
 import com.auren.music.journey.SmartSoundtrackGenerator
 import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -354,12 +356,46 @@ class JourneyViewModel(private val container: AurenAppContainer) : ViewModel() {
                 }
             }.getOrDefault(emptyList())
 
+            val downloads = runCatching {
+                container.downloadRepository.observeDownloads().first()
+                    .filter { it.state == com.auren.music.domain.model.DownloadState.COMPLETED && !it.localFilePath.isNullOrBlank() }
+                    .map { it.toTrack() }
+            }.getOrDefault(emptyList())
+            val locals = runCatching {
+                container.localAudioProvider.observeLocalTracks().first()
+            }.getOrDefault(emptyList())
+
+            // Fetch real similar discovery tracks from up to 3 distinct listening seeds when online.
+            val similarTracks = if (container.networkMonitor.isCurrentlyOnline()) {
+                val seeds = (history.take(4) + favorites.take(3) + queue.take(2))
+                    .filter { it.providerId != com.auren.music.domain.model.ProviderId.LOCAL }
+                    .distinctBy { it.compositeKey }
+                    .shuffled()
+                    .take(3)
+                val knownKeys = (favorites + history).map { it.compositeKey }.toSet()
+                kotlinx.coroutines.coroutineScope {
+                    seeds.map { seed ->
+                        async {
+                            runCatching {
+                                container.metadataRepository.getRelatedTracks(seed).getOrDefault(emptyList())
+                            }.getOrDefault(emptyList())
+                        }
+                    }.awaitAll()
+                        .flatten()
+                        .distinctBy { it.compositeKey }
+                        .sortedBy { if (it.compositeKey in knownKeys) 1 else 0 }
+                }
+            } else {
+                emptyList()
+            }
+
             val preview = SmartSoundtrackGenerator.buildPreview(
                 routeDurationSeconds = route.durationSeconds,
-                favorites = favorites,
-                recentHistory = history,
+                favorites = favorites.take(4), // Keep just a few favorite anchors
+                recentHistory = history.take(3),
                 currentQueue = queue,
-                playlistTracks = playlistTracks,
+                playlistTracks = (downloads + locals + playlistTracks).distinctBy { it.compositeKey },
+                similarTracks = similarTracks,
                 shuffle = shuffle,
             )
             _uiState.update {

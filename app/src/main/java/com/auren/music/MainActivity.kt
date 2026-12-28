@@ -697,6 +697,7 @@ private fun AurenRoot(container: com.auren.music.di.AurenAppContainer) {
                                     playerState = playerState,
                                     positionMsFlow = container.playerController.positionMs,
                                     miniPlayerStyle = settings.miniPlayerStyle,
+                                    isFavorite = playerState.currentTrack?.compositeKey in favoriteKeys,
                                     onSelectDestination = { dest ->
                                         overlay = OverlayRoute.None
                                         selectedDest = dest
@@ -710,7 +711,11 @@ private fun AurenRoot(container: com.auren.music.di.AurenAppContainer) {
                                         showFullPlayer = true
                                     },
                                     onTogglePlayPause = container.playerController::togglePlayPause,
+                                    onPrevious = container.playerController::previous,
                                     onNext = container.playerController::next,
+                                    onToggleFavorite = {
+                                        playerState.currentTrack?.let(libraryVm::toggleFavorite)
+                                    },
                                     modifier = Modifier.align(Alignment.BottomCenter),
                                 )
                             }

@@ -32,6 +32,7 @@ import androidx.compose.material.icons.filled.Navigation
 import androidx.compose.material.icons.filled.PersonOutline
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.WifiOff
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -70,6 +71,8 @@ import com.auren.music.ui.components.ErrorRetryBanner
 import com.auren.music.ui.components.AurenGlassTextShadow
 import com.auren.music.ui.components.GlassContainer
 import com.auren.music.ui.components.GlassControlPill
+import com.auren.music.ui.components.GlassEffectStyle
+import com.auren.music.ui.components.LiquidGlassSurface
 import com.auren.music.ui.components.LocalLiquidGlassBackdrop
 import com.auren.music.ui.components.ShadowedGlassIcon
 import com.auren.music.ui.components.liquidGlassBackdropSource
@@ -116,20 +119,28 @@ fun HomeScreen(
         }
     }
 
-    val filteredSections = remember(state.sections) {
-        state.sections
-            .filterNot { it.id == "local_library" || it.id.startsWith("local_") }
-            .distinctBy { it.id }
+    val filteredSections = remember(state.isOffline, state.sections, state.offlineSections) {
+        if (state.isOffline) {
+            state.offlineSections
+        } else {
+            state.sections
+                .filterNot { it.id == "local_library" || it.id.startsWith("local_") }
+                .distinctBy { it.id }
+        }
     }
 
-    // 3x3 Speed Dial blending favorites & recents, gracefully filled from feed tracks when needed
-    val speedDialTracks = remember(favoriteTracks, recentTracks, state.sections) {
-        val fallbackTracks = state.sections.flatMap { s ->
-            s.items.mapNotNull { (it as? HomeCardItem.TrackItem)?.track }
+    // 3x3 Speed Dial: strictly downloaded + local when offline; favorites/recents/feed when online
+    val speedDialTracks = remember(state.isOffline, state.offlineTracks, favoriteTracks, recentTracks, state.sections) {
+        if (state.isOffline) {
+            state.offlineTracks.take(9)
+        } else {
+            val fallbackTracks = state.sections.flatMap { s ->
+                s.items.mapNotNull { (it as? HomeCardItem.TrackItem)?.track }
+            }
+            (favoriteTracks + recentTracks + fallbackTracks)
+                .distinctBy { it.compositeKey }
+                .take(9)
         }
-        (favoriteTracks + recentTracks + fallbackTracks)
-            .distinctBy { it.compositeKey }
-            .take(9)
     }
 
     val homeHeaderBackdrop = rememberLiquidGlassBackdropState()
@@ -223,7 +234,66 @@ fun HomeScreen(
                 }
             }
 
-            // 3x3 Speed Dial square grid (favorites + recents + discovery picks)
+            // Offline mode banner — clear Liquid Glass card explaining local & downloaded playback
+            if (state.isOffline) {
+                item(key = "offline_banner") {
+                    LiquidGlassSurface(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 20.dp)
+                            .testTag("home_offline_banner"),
+                        shape = RoundedCornerShape(20.dp),
+                        style = GlassEffectStyle.CLEAR,
+                        tintColor = Color.White,
+                        tintAlpha = 0.04f,
+                        baseAlpha = 0.18f,
+                        elevated = false,
+                        borderAlpha = 0.12f,
+                        darkScrimAlpha = 0f,
+                        enableBlur = true,
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 16.dp, vertical = 14.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(38.dp)
+                                    .clip(CircleShape)
+                                    .background(Color.White.copy(alpha = 0.10f)),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                ShadowedGlassIcon(
+                                    imageVector = Icons.Filled.WifiOff,
+                                    contentDescription = "Offline mode",
+                                    tint = Color.White,
+                                    modifier = Modifier.size(19.dp),
+                                )
+                            }
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = "You're offline",
+                                    style = MaterialTheme.typography.titleSmall.copy(
+                                        fontWeight = FontWeight.SemiBold,
+                                        shadow = AurenGlassTextShadow,
+                                    ),
+                                    color = Color.White,
+                                )
+                                Text(
+                                    text = "Listen to your downloaded and local songs",
+                                    style = MaterialTheme.typography.bodySmall.copy(shadow = AurenGlassTextShadow),
+                                    color = Color.White.copy(alpha = 0.80f),
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            // 3x3 Speed Dial square grid (downloaded + local when offline; favorites + recents + discovery when online)
             if (speedDialTracks.isNotEmpty()) {
                 item(key = "speed_dial_grid") {
                     SpeedDialGrid(
@@ -235,8 +305,19 @@ fun HomeScreen(
                 }
             }
 
-            // Error / offline banner
-            if (state.errorMessage != null) {
+            // Empty state when offline with zero downloaded or local audio
+            if (state.isOffline && filteredSections.isEmpty()) {
+                item(key = "offline_empty_state") {
+                    EmptyStatePanel(
+                        icon = Icons.Filled.WifiOff,
+                        title = "No offline songs yet",
+                        subtitle = "Download songs or scan your device library in Library to listen without internet.",
+                    )
+                }
+            }
+
+            // Error banner (only when online)
+            if (!state.isOffline && state.errorMessage != null) {
                 item(key = "error_banner") {
                     ErrorRetryBanner(
                         message = state.errorMessage,
@@ -245,8 +326,8 @@ fun HomeScreen(
                 }
             }
 
-            // Shimmer skeleton loading
-            if (state.isLoading && state.sections.isEmpty()) {
+            // Shimmer skeleton loading (only when online)
+            if (!state.isOffline && state.isLoading && state.sections.isEmpty()) {
                 item(key = "loading_skeleton") {
                     Column(verticalArrangement = Arrangement.spacedBy(24.dp)) {
                         SkeletonCardRow(count = 3)
@@ -274,7 +355,7 @@ fun HomeScreen(
                         section.isListStyle && sectionTracks.isNotEmpty() -> {
                             EditorialNumberedListSection(
                                 section = section,
-                                tracks = sectionTracks.take(5),
+                                tracks = if (state.isOffline) sectionTracks else sectionTracks.take(5),
                                 currentTrackKey = currentTrackKey,
                                 onPlayTrack = { tr -> onPlayTrack(tr, sectionTracks) },
                                 onTrackMore = onTrackMore,

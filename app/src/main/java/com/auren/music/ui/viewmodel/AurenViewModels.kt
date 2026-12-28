@@ -13,6 +13,7 @@ import com.auren.music.domain.model.ArtistDetail
 import com.auren.music.domain.model.ArtistRef
 import com.auren.music.domain.model.BrowseCategory
 import com.auren.music.domain.model.DownloadItem
+import com.auren.music.domain.model.HomeCardItem
 import com.auren.music.domain.model.HomeSection
 import com.auren.music.domain.model.LyricsSourceId
 import com.auren.music.domain.model.PlaylistDetail
@@ -27,6 +28,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.firstOrNull
@@ -46,12 +48,15 @@ data class HomeUiState(
     val selectedChip: HomeFilterChip = HomeFilterChip.ALL,
     val isLoading: Boolean = true,
     val isRefreshing: Boolean = false,
+    val isOffline: Boolean = false,
     val sections: List<HomeSection> = emptyList(),
+    val offlineSections: List<HomeSection> = emptyList(),
+    val offlineTracks: List<Track> = emptyList(),
     val errorMessage: String? = null,
 )
 
 class HomeViewModel(private val container: AurenAppContainer) : ViewModel() {
-    private val _uiState = MutableStateFlow(HomeUiState())
+    private val _uiState = MutableStateFlow(HomeUiState(isOffline = !container.networkMonitor.isCurrentlyOnline()))
     val uiState: StateFlow<HomeUiState> = _uiState.asStateFlow()
 
     val recentTracks: StateFlow<List<Track>> = container.libraryRepository.recentlyPlayed
@@ -66,7 +71,64 @@ class HomeViewModel(private val container: AurenAppContainer) : ViewModel() {
     private var homeLoadJob: Job? = null
 
     init {
-        loadHome(forceRefresh = false)
+        // Reactively observe online/offline transitions and build pure offline library sections.
+        viewModelScope.launch {
+            var wasOffline: Boolean? = null
+            combine(
+                container.networkMonitor.isOnline,
+                container.downloadRepository.observeDownloads(),
+                container.localAudioProvider.observeLocalTracks(),
+            ) { isOnline, downloads, locals ->
+                Triple(isOnline, downloads, locals)
+            }.collect { (isOnline, downloads, locals) ->
+                val offline = !isOnline
+                val completedDownloads = downloads
+                    .filter { it.state == com.auren.music.domain.model.DownloadState.COMPLETED && !it.localFilePath.isNullOrBlank() }
+                    .map { it.toTrack() }
+                val offlineAll = (completedDownloads + locals).distinctBy { it.compositeKey }
+                val offlineSections = buildOfflineSections(completedDownloads, locals)
+                _uiState.update { cur ->
+                    cur.copy(
+                        isOffline = offline,
+                        offlineSections = offlineSections,
+                        offlineTracks = offlineAll,
+                        isLoading = if (offline) false else cur.isLoading,
+                        isRefreshing = if (offline) false else cur.isRefreshing,
+                        errorMessage = if (offline) null else cur.errorMessage,
+                    )
+                }
+                if (wasOffline == true && isOnline) {
+                    loadHome(forceRefresh = true)
+                } else if (wasOffline == null && isOnline) {
+                    loadHome(forceRefresh = false)
+                }
+                wasOffline = offline
+            }
+        }
+    }
+
+    private fun buildOfflineSections(
+        downloaded: List<Track>,
+        locals: List<Track>,
+    ): List<HomeSection> {
+        val list = mutableListOf<HomeSection>()
+        if (downloaded.isNotEmpty()) {
+            list += HomeSection(
+                id = "offline_downloaded",
+                title = "Downloaded Songs",
+                items = downloaded.map { HomeCardItem.TrackItem(it) },
+                isListStyle = true,
+            )
+        }
+        if (locals.isNotEmpty()) {
+            list += HomeSection(
+                id = "offline_local",
+                title = "Local Library",
+                items = locals.map { HomeCardItem.TrackItem(it) },
+                isListStyle = true,
+            )
+        }
+        return list
     }
 
     fun selectChip(chip: HomeFilterChip) {
@@ -74,10 +136,22 @@ class HomeViewModel(private val container: AurenAppContainer) : ViewModel() {
     }
 
     fun loadHome(forceRefresh: Boolean = true) {
+        if (!container.networkMonitor.isCurrentlyOnline()) {
+            _uiState.update {
+                it.copy(
+                    isOffline = true,
+                    isLoading = false,
+                    isRefreshing = false,
+                    errorMessage = null,
+                )
+            }
+            return
+        }
         homeLoadJob?.cancel()
         homeLoadJob = viewModelScope.launch {
             _uiState.update { cur ->
                 cur.copy(
+                    isOffline = false,
                     isLoading = cur.sections.isEmpty(),
                     isRefreshing = forceRefresh || cur.sections.isNotEmpty(),
                     errorMessage = null,
@@ -85,6 +159,17 @@ class HomeViewModel(private val container: AurenAppContainer) : ViewModel() {
             }
             container.discoveryRepository.observeHomeFeed(forceRefresh = forceRefresh)
                 .collect { snap ->
+                    if (!container.networkMonitor.isCurrentlyOnline()) {
+                        _uiState.update { cur ->
+                            cur.copy(
+                                isOffline = true,
+                                isLoading = false,
+                                isRefreshing = false,
+                                errorMessage = null,
+                            )
+                        }
+                        return@collect
+                    }
                     if (snap.sections.isNotEmpty()) {
                         container.prefetchTopFeedCovers(snap.sections)
                     }

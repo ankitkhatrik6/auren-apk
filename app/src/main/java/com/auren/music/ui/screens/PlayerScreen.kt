@@ -85,6 +85,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -108,6 +109,7 @@ import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
@@ -127,9 +129,11 @@ import com.auren.music.domain.model.RepeatMode as AurenRepeatMode
 import com.auren.music.domain.model.Track
 import com.auren.music.playback.PlayerUiState
 import com.auren.music.ui.components.AurenArtwork
+import com.auren.music.ui.components.AurenGlassTextShadow
 import com.auren.music.ui.components.GlassControlPill
 import com.auren.music.ui.components.GlassEffectStyle
 import com.auren.music.ui.components.GlassView
+import com.auren.music.ui.components.ShadowedGlassIcon
 import com.auren.music.ui.components.LiquidGlassStyle
 import com.auren.music.ui.components.LiquidGlassSurface
 import com.auren.music.ui.components.LocalLiquidGlassBackdrop
@@ -527,203 +531,229 @@ fun PlayerScreen(
 
                 Spacer(Modifier.height(6.dp))
 
-                // Primary transport controls
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                ) {
-                    IconButton(
-                        onClick = onToggleShuffle,
-                        modifier = Modifier.testTag("player_shuffle_button"),
-                    ) {
-                        Icon(
-                            Icons.Filled.Shuffle,
-                            contentDescription = stringResource(R.string.cd_shuffle),
-                            tint = if (state.shuffleEnabled) accentColor else AurenTextMuted,
-                            modifier = Modifier.size(22.dp),
-                        )
-                    }
-                    IconButton(
-                        onClick = onPrevious,
-                        modifier = Modifier
-                            .size(56.dp)
-                            .testTag("player_prev_button"),
-                    ) {
-                        Icon(
-                            Icons.Filled.SkipPrevious,
-                            contentDescription = stringResource(R.string.cd_previous),
-                            tint = AurenTextPrimary,
-                            modifier = Modifier.size(34.dp),
-                        )
-                    }
-
-                    val playInteraction = remember { MutableInteractionSource() }
-                    Box(
-                        modifier = Modifier
-                            .size(74.dp)
-                            .aurenPressScale(playInteraction, 0.92f)
-                            .shadow(18.dp, CircleShape, ambientColor = accentColor.copy(alpha = 0.45f), spotColor = accentColor.copy(alpha = 0.45f))
-                            .clip(CircleShape)
-                            .background(AurenTextPrimary)
-                            .clickable(interactionSource = playInteraction, indication = null) {
-                                onTogglePlayPause()
-                            }
-                            .testTag("player_play_pause_button"),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        if (state.isResolvingStream) {
-                            CircularProgressIndicator(
-                                modifier = Modifier.size(28.dp),
-                                strokeWidth = 2.5.dp,
-                                color = Color(0xFF0A0A0B),
-                            )
-                        } else {
-                            Icon(
-                                imageVector = if (state.isPlaying) Icons.Filled.Pause else Icons.Filled.PlayArrow,
-                                contentDescription = stringResource(
-                                    if (state.isPlaying) R.string.cd_pause else R.string.cd_play
-                                ),
-                                tint = Color(0xFF0A0A0B),
-                                modifier = Modifier.size(36.dp),
-                            )
-                        }
-                    }
-
-                    IconButton(
-                        onClick = onNext,
-                        modifier = Modifier
-                            .size(56.dp)
-                            .testTag("player_next_button"),
-                    ) {
-                        Icon(
-                            Icons.Filled.SkipNext,
-                            contentDescription = stringResource(R.string.cd_next),
-                            tint = AurenTextPrimary,
-                            modifier = Modifier.size(34.dp),
-                        )
-                    }
-                    IconButton(
-                        onClick = onCycleRepeat,
-                        modifier = Modifier.testTag("player_repeat_button"),
-                    ) {
-                        val icon = if (state.repeatMode == AurenRepeatMode.ONE) {
-                            Icons.Filled.RepeatOne
-                        } else {
-                            Icons.Filled.Repeat
-                        }
-                        Icon(
-                            icon,
-                            contentDescription = stringResource(R.string.cd_repeat),
-                            tint = if (state.repeatMode != AurenRepeatMode.OFF) accentColor else AurenTextMuted,
-                            modifier = Modifier.size(22.dp),
-                        )
-                    }
-                }
-
-                Spacer(Modifier.height(14.dp))
-
-                // Floating Apple iOS 26 crystal-clear Liquid Glass secondary action capsule bar
+                // Floating crystal-clear Liquid Glass Transport Pill with compact controls
                 GlassView(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(54.dp),
+                        .height(70.dp),
                     shape = CircleShape,
                     glassEffectStyle = GlassEffectStyle.CLEAR,
                     isInteractive = true,
+                    tintColor = Color.White,
                     tintAlpha = 0.04f,
                     baseAlpha = 0.18f,
                     elevated = true,
-                    borderAlpha = 0.12f,
+                    borderAlpha = 0.14f,
+                    darkScrimAlpha = 0f,
                 ) {
                     Row(
                         modifier = Modifier
                             .fillMaxSize()
-                            .padding(horizontal = 8.dp),
+                            .padding(horizontal = 10.dp),
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceEvenly,
+                        horizontalArrangement = Arrangement.SpaceBetween,
                     ) {
-                        val lyricsActive = mode == PlayerViewMode.LYRICS
-                        val queueActive = mode == PlayerViewMode.QUEUE
+                        IconButton(
+                            onClick = onToggleShuffle,
+                            modifier = Modifier.testTag("player_shuffle_button"),
+                        ) {
+                            ShadowedGlassIcon(
+                                imageVector = Icons.Filled.Shuffle,
+                                contentDescription = stringResource(R.string.cd_shuffle),
+                                tint = if (state.shuffleEnabled) accentColor else Color.White.copy(alpha = 0.78f),
+                                modifier = Modifier.size(20.dp),
+                            )
+                        }
+                        IconButton(
+                            onClick = onPrevious,
+                            modifier = Modifier
+                                .size(50.dp)
+                                .testTag("player_prev_button"),
+                        ) {
+                            ShadowedGlassIcon(
+                                imageVector = Icons.Filled.SkipPrevious,
+                                contentDescription = stringResource(R.string.cd_previous),
+                                tint = Color.White,
+                                modifier = Modifier.size(28.dp),
+                            )
+                        }
+
+                        val playInteraction = remember { MutableInteractionSource() }
                         Box(
                             modifier = Modifier
+                                .size(54.dp)
+                                .aurenPressScale(playInteraction, 0.92f)
+                                .shadow(
+                                    elevation = 14.dp,
+                                    shape = CircleShape,
+                                    ambientColor = accentColor.copy(alpha = 0.45f),
+                                    spotColor = accentColor.copy(alpha = 0.45f),
+                                )
                                 .clip(CircleShape)
-                                .background(
-                                    if (lyricsActive) accentColor.copy(alpha = 0.18f) else Color.Transparent,
-                                ),
+                                .background(Color.White)
+                                .clickable(interactionSource = playInteraction, indication = null) {
+                                    onTogglePlayPause()
+                                }
+                                .testTag("player_play_pause_button"),
+                            contentAlignment = Alignment.Center,
                         ) {
-                            IconButton(
+                            if (state.isResolvingStream) {
+                                CircularProgressIndicator(
+                                    modifier = Modifier.size(22.dp),
+                                    strokeWidth = 2.2.dp,
+                                    color = Color(0xFF0A0A0B),
+                                )
+                            } else {
+                                Icon(
+                                    imageVector = if (state.isPlaying) Icons.Filled.Pause else Icons.Filled.PlayArrow,
+                                    contentDescription = stringResource(
+                                        if (state.isPlaying) R.string.cd_pause else R.string.cd_play
+                                    ),
+                                    tint = Color(0xFF0A0A0B),
+                                    modifier = Modifier.size(28.dp),
+                                )
+                            }
+                        }
+
+                        IconButton(
+                            onClick = onNext,
+                            modifier = Modifier
+                                .size(50.dp)
+                                .testTag("player_next_button"),
+                        ) {
+                            ShadowedGlassIcon(
+                                imageVector = Icons.Filled.SkipNext,
+                                contentDescription = stringResource(R.string.cd_next),
+                                tint = Color.White,
+                                modifier = Modifier.size(28.dp),
+                            )
+                        }
+                        IconButton(
+                            onClick = onCycleRepeat,
+                            modifier = Modifier.testTag("player_repeat_button"),
+                        ) {
+                            val icon = if (state.repeatMode == AurenRepeatMode.ONE) {
+                                Icons.Filled.RepeatOne
+                            } else {
+                                Icons.Filled.Repeat
+                            }
+                            ShadowedGlassIcon(
+                                imageVector = icon,
+                                contentDescription = stringResource(R.string.cd_repeat),
+                                tint = if (state.repeatMode != AurenRepeatMode.OFF) accentColor else Color.White.copy(alpha = 0.78f),
+                                modifier = Modifier.size(20.dp),
+                            )
+                        }
+                    }
+                }
+
+                Spacer(Modifier.height(10.dp))
+
+                // Compact centered Floating Glass Pill Dock for Player view navigation & audio tools
+                Box(
+                    modifier = Modifier.fillMaxWidth(),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    GlassView(
+                        modifier = Modifier.height(50.dp),
+                        shape = CircleShape,
+                        glassEffectStyle = GlassEffectStyle.CLEAR,
+                        isInteractive = true,
+                        tintColor = Color.White,
+                        tintAlpha = 0.04f,
+                        baseAlpha = 0.16f,
+                        elevated = false,
+                        borderAlpha = 0.12f,
+                        darkScrimAlpha = 0f,
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(2.dp),
+                        ) {
+                            val lyricsActive = mode == PlayerViewMode.LYRICS
+                            val queueActive = mode == PlayerViewMode.QUEUE
+                            val styleActive = artworkStyle != PlayerArtworkStyle.FULL
+
+                            @Composable
+                            fun DockNavChip(
+                                icon: ImageVector,
+                                label: String,
+                                active: Boolean,
+                                testTag: String,
+                                onClick: () -> Unit,
+                            ) {
+                                Row(
+                                    modifier = Modifier
+                                        .minimumInteractiveComponentSize()
+                                        .height(40.dp)
+                                        .clip(CircleShape)
+                                        .background(
+                                            if (active) Color.White.copy(alpha = 0.16f) else Color.Transparent,
+                                        )
+                                        .border(
+                                            width = if (active) 0.6.dp else 0.dp,
+                                            color = if (active) Color.White.copy(alpha = 0.28f) else Color.Transparent,
+                                            shape = CircleShape,
+                                        )
+                                        .clickable(onClick = onClick)
+                                        .padding(horizontal = if (active) 14.dp else 13.dp)
+                                        .testTag(testTag),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                ) {
+                                    ShadowedGlassIcon(
+                                        imageVector = icon,
+                                        contentDescription = label,
+                                        tint = if (active) accentColor else Color.White.copy(alpha = 0.88f),
+                                        modifier = Modifier.size(19.dp),
+                                    )
+                                    if (active) {
+                                        Text(
+                                            text = label,
+                                            style = MaterialTheme.typography.labelSmall.copy(
+                                                fontWeight = FontWeight.SemiBold,
+                                                shadow = AurenGlassTextShadow,
+                                            ),
+                                            color = Color.White,
+                                            maxLines = 1,
+                                        )
+                                    }
+                                }
+                            }
+
+                            DockNavChip(
+                                icon = Icons.Rounded.FormatQuote,
+                                label = stringResource(R.string.cd_lyrics),
+                                active = lyricsActive,
+                                testTag = "player_lyrics_toggle",
                                 onClick = {
                                     mode = if (mode == PlayerViewMode.LYRICS) PlayerViewMode.ARTWORK else PlayerViewMode.LYRICS
                                 },
-                                modifier = Modifier.testTag("player_lyrics_toggle"),
-                            ) {
-                                Icon(
-                                    Icons.Rounded.FormatQuote,
-                                    contentDescription = stringResource(R.string.cd_lyrics),
-                                    tint = if (lyricsActive) accentColor else AurenTextSecondary,
-                                    modifier = Modifier.size(23.dp),
-                                )
-                            }
-                        }
-                        Box(
-                            modifier = Modifier
-                                .clip(CircleShape)
-                                .background(
-                                    if (queueActive) accentColor.copy(alpha = 0.18f) else Color.Transparent,
-                                ),
-                        ) {
-                            IconButton(
+                            )
+                            DockNavChip(
+                                icon = Icons.AutoMirrored.Rounded.PlaylistPlay,
+                                label = stringResource(R.string.cd_queue),
+                                active = queueActive,
+                                testTag = "player_queue_toggle",
                                 onClick = {
                                     mode = if (mode == PlayerViewMode.QUEUE) PlayerViewMode.ARTWORK else PlayerViewMode.QUEUE
                                 },
-                                modifier = Modifier.testTag("player_queue_toggle"),
-                            ) {
-                                Icon(
-                                    Icons.AutoMirrored.Rounded.PlaylistPlay,
-                                    contentDescription = stringResource(R.string.cd_queue),
-                                    tint = if (queueActive) accentColor else AurenTextSecondary,
-                                    modifier = Modifier.size(25.dp),
-                                )
-                            }
-                        }
-                        Box(
-                            modifier = Modifier
-                                .clip(CircleShape)
-                                .background(
-                                    if (equalizerEnabled) accentColor.copy(alpha = 0.16f) else Color.Transparent,
-                                ),
-                        ) {
-                            IconButton(
+                            )
+                            DockNavChip(
+                                icon = Icons.Rounded.Tune,
+                                label = "EQ",
+                                active = equalizerEnabled,
+                                testTag = "player_eq_button",
                                 onClick = { showEqSheet = true },
-                                modifier = Modifier.testTag("player_eq_button"),
-                            ) {
-                                Icon(
-                                    Icons.Rounded.Tune,
-                                    contentDescription = "Equalizer",
-                                    tint = if (equalizerEnabled) accentColor else AurenTextSecondary,
-                                    modifier = Modifier.size(21.dp),
-                                )
-                            }
-                        }
-                        Box(
-                            modifier = Modifier
-                                .clip(CircleShape)
-                                .background(
-                                    if (artworkStyle != PlayerArtworkStyle.FULL) accentColor.copy(alpha = 0.16f) else Color.Transparent,
-                                ),
-                        ) {
-                            IconButton(
+                            )
+                            DockNavChip(
+                                icon = Icons.Rounded.Style,
+                                label = "Style",
+                                active = styleActive,
+                                testTag = "player_style_button",
                                 onClick = { showStyleSheet = true },
-                                modifier = Modifier.testTag("player_style_button"),
-                            ) {
-                                Icon(
-                                    Icons.Rounded.Style,
-                                    contentDescription = "Artwork style",
-                                    tint = if (artworkStyle != PlayerArtworkStyle.FULL) accentColor else AurenTextSecondary,
-                                    modifier = Modifier.size(21.dp),
-                                )
-                            }
+                            )
                         }
                     }
                 }

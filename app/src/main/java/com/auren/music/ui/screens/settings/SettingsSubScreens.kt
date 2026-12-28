@@ -389,10 +389,10 @@ fun AppearanceSettingsContent(
                             }
                             Text(
                                 text = when (style) {
-                                    MiniPlayerStyle.FLAT -> "Edge-to-edge bar"
-                                    MiniPlayerStyle.MODERN -> "Frosted card"
-                                    MiniPlayerStyle.FLOATING -> "Elevated glow pill"
-                                    MiniPlayerStyle.ROUNDED -> "Capsule & circle art"
+                                    MiniPlayerStyle.FLAT -> "Edge bar · Prev/Play/Next"
+                                    MiniPlayerStyle.MODERN -> "Glass card · Heart & Play"
+                                    MiniPlayerStyle.FLOATING -> "Glow pill · Accent Play/Next"
+                                    MiniPlayerStyle.ROUNDED -> "Spinning vinyl · Ring Play"
                                 },
                                 style = MaterialTheme.typography.labelSmall,
                                 color = if (selected) accent else AurenTextMuted,
