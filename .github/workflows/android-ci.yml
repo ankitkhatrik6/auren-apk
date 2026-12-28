@@ -12,6 +12,14 @@ on:
         description: "GitHub Release tag, for example v1.1.0"
         required: true
         type: string
+      changelog_title:
+        description: "Release changelog heading"
+        required: false
+        type: string
+      changelog_points:
+        description: "Release changes, one Markdown bullet per line"
+        required: false
+        type: string
 
 permissions:
   contents: read
@@ -126,6 +134,8 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           REQUESTED_TAG: ${{ inputs.release_tag || (startsWith(github.ref, 'refs/tags/v') && github.ref_name) }}
+          CHANGELOG_TITLE: ${{ inputs.changelog_title }}
+          CHANGELOG_POINTS: ${{ inputs.changelog_points }}
           GH_REPO: ${{ github.repository }}
           RELEASE_COMMIT: ${{ github.sha }}
         run: |
@@ -139,13 +149,22 @@ jobs:
           ASSET_NAME="AUREN-${TAG}.apk"
           APK_PATH="$RUNNER_TEMP/$ASSET_NAME"
           cp "$SOURCE_APK" "$APK_PATH"
-          NOTES="Signed AUREN Android release APK built from commit $RELEASE_COMMIT."
+          CHANGELOG_TITLE="${CHANGELOG_TITLE:-AUREN $TAG}"
+          CHANGELOG_POINTS="${CHANGELOG_POINTS:- - Android release built from commit $RELEASE_COMMIT.}"
+          NOTES=$(cat <<EOF
+          ## $CHANGELOG_TITLE
+
+          $CHANGELOG_POINTS
+
+          Signed AUREN Android release APK built from commit $RELEASE_COMMIT.
+          EOF
+          )
 
           if ! gh release view "$TAG" --repo "$GH_REPO" >/dev/null 2>&1; then
             gh release create "$TAG" \
               --repo "$GH_REPO" \
               --target "$RELEASE_COMMIT" \
-              --title "AUREN $TAG" \
+              --title "$CHANGELOG_TITLE" \
               --notes "$NOTES"
           fi
 
@@ -160,5 +179,6 @@ jobs:
           fi
 
           gh release edit "$TAG" --repo "$GH_REPO" \
-            --draft=false --prerelease=false --notes "$NOTES"
+            --draft=false --prerelease=false \
+            --title "$CHANGELOG_TITLE" --notes "$NOTES"
           echo "Published and verified $ASSET_NAME on release $TAG ($ASSET_JSON)."

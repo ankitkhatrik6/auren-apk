@@ -108,6 +108,8 @@ private val AurenLicenseGroups = listOf(
         items = listOf(
             LicenseLibrary("AndroidX Media3 (ExoPlayer & Session)", "Playback engine, queue, and media controls", "Apache 2.0"),
             LicenseLibrary("AndroidX Palette", "Adaptive accent color extraction from artwork", "Apache 2.0"),
+            LicenseLibrary("InnerTubeX", "YouTube Music metadata and playback stream integration · Metrolist contributors", "GPL-3.0"),
+            LicenseLibrary("QuackJS", "JavaScript runtime used by InnerTubeX", "GPL-3.0-only"),
         ),
     ),
     LicenseGroup(
@@ -116,6 +118,8 @@ private val AurenLicenseGroups = listOf(
             LicenseLibrary("AndroidX Room & DataStore", "Local library storage and user preferences", "Apache 2.0"),
             LicenseLibrary("OkHttp & Moshi", "HTTP transport and structured JSON parsing", "Apache 2.0"),
             LicenseLibrary("Coil", "Memory and disk artwork image caching", "Apache 2.0"),
+            LicenseLibrary("Ktor Client", "HTTP client engine", "Apache 2.0"),
+            LicenseLibrary("osmdroid", "OpenStreetMap map rendering", "Apache 2.0"),
         ),
     ),
     LicenseGroup(
@@ -216,30 +220,20 @@ fun AboutSettingsContent(
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
                 Text(
-                    text = "AUREN is a calm, obsidian-first Android music player built for distraction-free listening. It brings together your on-device library, real-time synced lyrics, adaptive artwork lighting, and a studio 5-band equalizer in one fast, minimal workspace.",
+                    text = "AUREN is an open-source music player for Android, built to make everyday listening feel personal, focused, and effortless. It brings your music library, discovery, playback, synchronized lyrics, and listening controls together in one thoughtfully designed app.",
                     style = MaterialTheme.typography.bodySmall.copy(lineHeight = 19.sp),
                     color = AurenTextSecondary,
                 )
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    listOf("Local-first", "Adaptive Glass", "Studio EQ").forEach { pillar ->
-                        Box(
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(8.dp))
-                                .background(accent.copy(alpha = 0.12f))
-                                .border(0.6.dp, accent.copy(alpha = 0.25f), RoundedCornerShape(8.dp))
-                                .padding(horizontal = 9.dp, vertical = 4.dp),
-                        ) {
-                            Text(
-                                text = pillar,
-                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
-                                color = accent,
-                            )
-                        }
-                    }
-                }
+                Text(
+                    text = "Designed around your library and your taste, AUREN combines smooth playback, useful recommendations, offline listening, journey-aware features, and a customizable equalizer. Its interface keeps the music in focus while giving you clear control over how you listen.",
+                    style = MaterialTheme.typography.bodySmall.copy(lineHeight = 19.sp),
+                    color = AurenTextSecondary,
+                )
+                Text(
+                    text = "AUREN is developed as an open-source project. The goal is a capable, carefully crafted listening experience that respects your choices and stays straightforward to use.",
+                    style = MaterialTheme.typography.bodySmall.copy(lineHeight = 19.sp),
+                    color = AurenTextSecondary,
+                )
             }
         }
 
