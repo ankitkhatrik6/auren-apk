@@ -30,9 +30,12 @@ import com.auren.music.domain.model.RepeatMode
 import android.util.Log
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeoutOrNull
@@ -79,9 +82,11 @@ class AurenPlaybackService : MediaSessionService() {
     private var activeAudioSessionId: Int = C.AUDIO_SESSION_ID_UNSET
     private var needsTrackEqReapply: Boolean = false
     private var lastAppliedTrackMediaId: String? = null
+    private var snapshotJob: Job? = null
 
     override fun onCreate() {
         super.onCreate()
+        isTearingDown = false
         createNotificationChannel()
         val notificationProvider = DefaultMediaNotificationProvider.Builder(this)
             .setChannelId(CHANNEL_ID)
@@ -172,6 +177,12 @@ class AurenPlaybackService : MediaSessionService() {
             override fun onIsPlayingChanged(isPlaying: Boolean) {
                 if (isPlaying && (needsTrackEqReapply || !isEqualizerHealthy())) {
                     syncEqualizerState(forceRecreate = needsTrackEqReapply)
+                }
+                if (isPlaying) {
+                    startLiveResumeSnapshotLoop(player)
+                } else {
+                    snapshotJob?.cancel()
+                    snapshotJob = null
                 }
             }
         })
@@ -336,30 +347,42 @@ class AurenPlaybackService : MediaSessionService() {
     override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaSession? = mediaSession
 
     override fun onTaskRemoved(rootIntent: Intent?) {
+        // Guard first so trailing pause()/stop()/clearMediaItems() callbacks can never overwrite with 0ms.
+        isTearingDown = true
+        snapshotJob?.cancel()
+        snapshotJob = null
         val player = exoPlayer
         val app = application as? AurenApplication
         if (player != null && app != null && player.mediaItemCount > 0) {
             val savedPos = player.currentPosition.coerceAtLeast(0L)
             val savedTrackKey = player.currentMediaItem?.mediaId
+            val savedIndex = player.currentMediaItemIndex.coerceAtLeast(0)
+            val savedIsRealUri = player.currentMediaItem?.localConfiguration?.uri?.scheme != "auren"
             runCatching {
                 runBlocking(Dispatchers.IO) {
-                    withTimeoutOrNull(500L) {
+                    withTimeoutOrNull(800L) {
                         val queueDao = app.container.database.queueDao()
                         val existing = queueDao.getPlaybackState()
-                        val queueItem = savedTrackKey?.let { key ->
-                            queueDao.getQueueItems().firstOrNull { it.trackCompositeKey == key }
-                        }
-                        val effectiveTrackKey = savedTrackKey ?: existing?.currentTrackKey
-                        val effectivePos = if (savedPos > 0L || existing?.currentTrackKey != effectiveTrackKey) {
+                        val queueItems = queueDao.getQueueItems()
+                        val matchedQueueItem = queueItems.getOrNull(savedIndex)
+                            ?.takeIf { savedTrackKey == null || it.trackCompositeKey == savedTrackKey }
+                            ?: savedTrackKey?.let { key -> queueItems.firstOrNull { it.trackCompositeKey == key } }
+                        val effectiveTrackKey = savedTrackKey ?: matchedQueueItem?.trackCompositeKey ?: existing?.currentTrackKey
+                        val effectiveQueueId = matchedQueueItem?.queueId ?: existing?.currentQueueId
+                        val effectivePos = if (savedIsRealUri && savedPos > 0L) {
                             savedPos
-                        } else {
+                        } else if (existing?.currentTrackKey == effectiveTrackKey && (existing?.positionMs ?: 0L) > 0L) {
                             existing?.positionMs ?: 0L
+                        } else {
+                            savedPos
                         }
                         val nowMs = System.currentTimeMillis()
-                        if (effectiveTrackKey != null && effectivePos > 0L) {
+                        if (effectiveTrackKey != null) {
                             getSharedPreferences(AurenPlayerController.RESUME_PREFS_NAME, MODE_PRIVATE)
                                 .edit()
                                 .putString(AurenPlayerController.KEY_RESUME_TRACK, effectiveTrackKey)
+                                .putString(AurenPlayerController.KEY_RESUME_QUEUE_ID, effectiveQueueId)
+                                .putInt(AurenPlayerController.KEY_RESUME_INDEX, matchedQueueItem?.position ?: savedIndex)
                                 .putLong(AurenPlayerController.KEY_RESUME_POS_MS, effectivePos)
                                 .putLong(AurenPlayerController.KEY_RESUME_UPDATED_AT, nowMs)
                                 .commit()
@@ -367,7 +390,7 @@ class AurenPlaybackService : MediaSessionService() {
                         queueDao.savePlaybackState(
                             PlaybackStateEntity(
                                 id = 1,
-                                currentQueueId = queueItem?.queueId ?: existing?.currentQueueId,
+                                currentQueueId = effectiveQueueId,
                                 currentTrackKey = effectiveTrackKey,
                                 positionMs = effectivePos,
                                 repeatMode = existing?.repeatMode ?: RepeatMode.OFF.name,
@@ -396,7 +419,37 @@ class AurenPlaybackService : MediaSessionService() {
         super.onTaskRemoved(rootIntent)
     }
 
+    private fun startLiveResumeSnapshotLoop(player: ExoPlayer) {
+        if (snapshotJob?.isActive == true) return
+        snapshotJob = serviceScope.launch {
+            while (isActive && !isTearingDown) {
+                delay(1_200L)
+                if (isTearingDown || !player.isPlaying) continue
+                val mediaItem = player.currentMediaItem ?: continue
+                if (mediaItem.localConfiguration?.uri?.scheme == "auren") continue
+                val trackKey = mediaItem.mediaId.takeIf { it.isNotBlank() } ?: continue
+                val posMs = player.currentPosition.coerceAtLeast(0L)
+                if (posMs <= 0L) continue
+                val index = player.currentMediaItemIndex.coerceAtLeast(0)
+                val nowMs = System.currentTimeMillis()
+                val prefs = getSharedPreferences(AurenPlayerController.RESUME_PREFS_NAME, MODE_PRIVATE)
+                serviceScope.launch(Dispatchers.IO) {
+                    if (isTearingDown) return@launch
+                    prefs.edit()
+                        .putString(AurenPlayerController.KEY_RESUME_TRACK, trackKey)
+                        .putInt(AurenPlayerController.KEY_RESUME_INDEX, index)
+                        .putLong(AurenPlayerController.KEY_RESUME_POS_MS, posMs)
+                        .putLong(AurenPlayerController.KEY_RESUME_UPDATED_AT, nowMs)
+                        .commit()
+                }
+            }
+        }
+    }
+
     override fun onDestroy() {
+        isTearingDown = true
+        snapshotJob?.cancel()
+        snapshotJob = null
         EqualizerBridge.clear()
         releaseEqualizer()
         serviceScope.cancel()
@@ -429,6 +482,8 @@ class AurenPlaybackService : MediaSessionService() {
         private const val EQ_PRIORITY = 1000
         const val CHANNEL_ID = "auren_playback"
         const val NOTIFICATION_ID = 1001
+        @Volatile
+        var isTearingDown: Boolean = false
     }
 }
 

@@ -37,6 +37,7 @@ object SmartSoundtrackGenerator {
         playlistTracks: List<Track>,
         similarTracks: List<Track> = emptyList(),
         shuffle: Boolean = false,
+        allowLoopWhenShort: Boolean = false,
     ): SoundtrackPreview {
         val routeDurationMs = (routeDurationSeconds.coerceAtLeast(0.0) * 1000.0).toLong()
         val targetWithBufferMs = computeTargetDurationMs(routeDurationSeconds)
@@ -102,6 +103,18 @@ object SmartSoundtrackGenerator {
             accumulatedMs += effectiveDurationMs(candidate.track)
             if (targetWithBufferMs > 0L && accumulatedMs >= targetWithBufferMs) {
                 break
+            }
+        }
+
+        // When offline or library is very small, cycle available tracks so the trip never runs silent.
+        if (allowLoopWhenShort && targetWithBufferMs > 0L && accumulatedMs < targetWithBufferMs && orderedPool.isNotEmpty()) {
+            var idx = 0
+            val maxTracks = 80
+            while (accumulatedMs < targetWithBufferMs && selected.size < maxTracks) {
+                val candidate = orderedPool[idx % orderedPool.size]
+                selected.add(candidate)
+                accumulatedMs += effectiveDurationMs(candidate.track)
+                idx++
             }
         }
 

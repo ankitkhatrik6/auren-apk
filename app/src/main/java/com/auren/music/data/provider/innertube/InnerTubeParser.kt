@@ -337,10 +337,11 @@ object InnerTubeParser {
 
     fun parseRelatedTracks(root: JSONObject): List<Track> {
         val tracks = mutableListOf<Track>()
-        val contents = root.optJSONObject("contents")
+        val watchNext = root.optJSONObject("contents")
             ?.optJSONObject("singleColumnMusicWatchNextResultsRenderer")
             ?.optJSONObject("tabbedRenderer")
             ?.optJSONObject("watchNextTabbedResultsRenderer")
+        val contents = watchNext
             ?.optJSONArray("tabs")
             ?.optJSONObject(0)
             ?.optJSONObject("tabRenderer")
@@ -350,11 +351,10 @@ object InnerTubeParser {
             ?.optJSONObject("playlistPanelRenderer")
             ?.optJSONArray("contents") ?: return emptyList()
 
-        for (i in 0 until contents.length()) {
-            val item = contents.optJSONObject(i)
-                ?.optJSONObject("playlistPanelVideoRenderer") ?: continue
-            val videoId = item.optString("videoId").takeIf { it.isNotBlank() } ?: continue
-            val title = extractRunsText(item.optJSONObject("title")) ?: continue
+        fun parsePanelVideo(item: JSONObject?) {
+            if (item == null) return
+            val videoId = item.optString("videoId").takeIf { it.isNotBlank() } ?: return
+            val title = extractRunsText(item.optJSONObject("title")) ?: return
             val shortBylineRuns = item.optJSONObject("shortBylineText")?.optJSONArray("runs")
             val artist = extractArtistFromRuns(shortBylineRuns) ?: "Unknown Artist"
             val artistId = extractArtistIdFromRuns(shortBylineRuns)
@@ -373,6 +373,27 @@ object InnerTubeParser {
                     availability = TrackAvailability.PLAYABLE,
                 )
             )
+        }
+
+        for (i in 0 until contents.length()) {
+            val entry = contents.optJSONObject(i) ?: continue
+            entry.optJSONObject("playlistPanelVideoRenderer")?.let {
+                parsePanelVideo(it)
+                continue
+            }
+            val wrapper = entry.optJSONObject("playlistPanelVideoWrapperRenderer")
+            if (wrapper != null) {
+                parsePanelVideo(
+                    wrapper.optJSONObject("primaryRenderer")?.optJSONObject("playlistPanelVideoRenderer")
+                )
+                continue
+            }
+            val automix = entry.optJSONObject("automixPreviewVideoRenderer")
+                ?.optJSONObject("content")
+                ?.optJSONObject("automixPlaylistVideoRenderer")
+            if (automix != null) {
+                parsePanelVideo(automix)
+            }
         }
         return tracks.distinctBy { it.compositeKey }
     }

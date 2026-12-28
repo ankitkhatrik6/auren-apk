@@ -365,38 +365,71 @@ class JourneyViewModel(private val container: AurenAppContainer) : ViewModel() {
                 container.localAudioProvider.observeLocalTracks().first()
             }.getOrDefault(emptyList())
 
-            // Fetch real similar discovery tracks from up to 3 distinct listening seeds when online.
-            val similarTracks = if (container.networkMonitor.isCurrentlyOnline()) {
-                val seeds = (history.take(4) + favorites.take(3) + queue.take(2))
+            val targetDurationMs = SmartSoundtrackGenerator.computeTargetDurationMs(route.durationSeconds)
+            val libraryExtras = (downloads + locals + playlistTracks).distinctBy { it.compositeKey }
+            val knownKeys = (favorites + history).map { it.compositeKey }.toSet()
+
+            // Fetch real RDAMVM radio-mix tracks in up to 3 fast rounds until the full buffered trip time is covered.
+            val discoveredSimilar = mutableListOf<Track>()
+            val discoveredKeys = HashSet<String>()
+            val queriedSeeds = HashSet<String>()
+
+            fun estimatedDurationMs(list: List<Track>): Long =
+                list.sumOf { if (it.durationMs > 5_000L) it.durationMs else 210_000L }
+
+            if (container.networkMonitor.isCurrentlyOnline()) {
+                var seedPool = (history.take(5) + favorites.take(4) + queue.take(3) + libraryExtras.take(3))
                     .filter { it.providerId != com.auren.music.domain.model.ProviderId.LOCAL }
                     .distinctBy { it.compositeKey }
                     .shuffled()
-                    .take(3)
-                val knownKeys = (favorites + history).map { it.compositeKey }.toSet()
-                kotlinx.coroutines.coroutineScope {
-                    seeds.map { seed ->
-                        async {
-                            runCatching {
-                                container.metadataRepository.getRelatedTracks(seed).getOrDefault(emptyList())
-                            }.getOrDefault(emptyList())
+
+                for (round in 0 until 3) {
+                    val currentTotalMs = estimatedDurationMs(
+                        (discoveredSimilar + favorites.take(4) + history.take(3)).distinctBy { it.compositeKey }
+                    )
+                    if (currentTotalMs >= targetDurationMs && discoveredSimilar.size >= 6) break
+
+                    val batchSeeds = seedPool
+                        .filter { it.compositeKey !in queriedSeeds && it.providerId != com.auren.music.domain.model.ProviderId.LOCAL }
+                        .take(3)
+                    if (batchSeeds.isEmpty()) break
+                    queriedSeeds.addAll(batchSeeds.map { it.compositeKey })
+
+                    val batchResults = kotlinx.coroutines.coroutineScope {
+                        batchSeeds.map { seed ->
+                            async {
+                                runCatching {
+                                    container.metadataRepository.getRelatedTracks(seed).getOrDefault(emptyList())
+                                }.getOrDefault(emptyList())
+                            }
+                        }.awaitAll()
+                            .flatten()
+                    }
+                    for (t in batchResults) {
+                        if (discoveredKeys.add(t.compositeKey)) {
+                            discoveredSimilar.add(t)
                         }
-                    }.awaitAll()
-                        .flatten()
-                        .distinctBy { it.compositeKey }
-                        .sortedBy { if (it.compositeKey in knownKeys) 1 else 0 }
+                    }
+                    // Expand next round using newly discovered tracks so even a 1-song history builds a full trip mix.
+                    seedPool = discoveredSimilar
+                        .filter { it.compositeKey !in queriedSeeds }
+                        .shuffled()
                 }
-            } else {
-                emptyList()
             }
+
+            val orderedSimilar = discoveredSimilar
+                .distinctBy { it.compositeKey }
+                .sortedBy { if (it.compositeKey in knownKeys) 1 else 0 }
 
             val preview = SmartSoundtrackGenerator.buildPreview(
                 routeDurationSeconds = route.durationSeconds,
-                favorites = favorites.take(4), // Keep just a few favorite anchors
-                recentHistory = history.take(3),
+                favorites = favorites,
+                recentHistory = history,
                 currentQueue = queue,
-                playlistTracks = (downloads + locals + playlistTracks).distinctBy { it.compositeKey },
-                similarTracks = similarTracks,
+                playlistTracks = libraryExtras,
+                similarTracks = orderedSimilar,
                 shuffle = shuffle,
+                allowLoopWhenShort = true,
             )
             _uiState.update {
                 it.copy(

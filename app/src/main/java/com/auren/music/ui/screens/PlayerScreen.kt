@@ -658,7 +658,7 @@ fun PlayerScreen(
                         modifier = Modifier.height(50.dp),
                         shape = CircleShape,
                         glassEffectStyle = GlassEffectStyle.CLEAR,
-                        isInteractive = true,
+                        isInteractive = false,
                         tintColor = Color.White,
                         tintAlpha = 0.04f,
                         baseAlpha = 0.16f,
@@ -688,23 +688,24 @@ fun PlayerScreen(
                                     animationSpec = tween(180),
                                     label = "player_dock_tint",
                                 )
-                                val bgAlpha by animateFloatAsState(
-                                    targetValue = if (active) 0.16f else 0f,
-                                    animationSpec = tween(180),
-                                    label = "player_dock_bg",
-                                )
-                                IconButton(
-                                    onClick = onClick,
+                                val interactionSource = remember { MutableInteractionSource() }
+                                Box(
+                                    contentAlignment = Alignment.Center,
                                     modifier = Modifier
-                                        .clip(CircleShape)
-                                        .background(Color.White.copy(alpha = bgAlpha))
+                                        .size(48.dp)
+                                        .clickable(
+                                            interactionSource = interactionSource,
+                                            indication = null,
+                                            role = androidx.compose.ui.semantics.Role.Button,
+                                            onClick = onClick,
+                                        )
                                         .testTag(testTag),
                                 ) {
                                     ShadowedGlassIcon(
                                         imageVector = icon,
                                         contentDescription = label,
                                         tint = iconTint,
-                                        modifier = Modifier.size(21.dp),
+                                        modifier = Modifier.size(22.dp),
                                     )
                                 }
                             }

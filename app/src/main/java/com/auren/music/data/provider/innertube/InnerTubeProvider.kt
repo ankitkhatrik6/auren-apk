@@ -203,12 +203,29 @@ class InnerTubeProvider(
     override suspend fun getRelatedTracks(track: Track): Result<List<Track>> =
         withContext(Dispatchers.IO) {
             runCatching {
-                val body = JSONObject().apply {
+                val radioBody = JSONObject().apply {
                     put("context", webRemixContext())
                     put("videoId", track.externalId)
+                    put("playlistId", "RDAMVM${track.externalId}")
+                    put("isAudioOnly", true)
+                    put("enablePersistentPlaylistPanel", true)
                 }
-                val json = postJson("$BASE_URL/next?prettyPrint=false", body, WEB_REMIX_ORIGIN)
-                InnerTubeParser.parseRelatedTracks(json)
+                val radioJson = postJson("$BASE_URL/next?prettyPrint=false", radioBody, WEB_REMIX_ORIGIN)
+                val radioTracks = InnerTubeParser.parseRelatedTracks(radioJson)
+                    .filterNot { it.externalId == track.externalId }
+                if (radioTracks.size >= 5) return@runCatching radioTracks
+
+                // Fallback to standard /next watch queue if RDAMVM radio mix returned too few tracks.
+                val plainBody = JSONObject().apply {
+                    put("context", webRemixContext())
+                    put("videoId", track.externalId)
+                    put("isAudioOnly", true)
+                    put("enablePersistentPlaylistPanel", true)
+                }
+                val plainJson = postJson("$BASE_URL/next?prettyPrint=false", plainBody, WEB_REMIX_ORIGIN)
+                val plainTracks = InnerTubeParser.parseRelatedTracks(plainJson)
+                    .filterNot { it.externalId == track.externalId }
+                (radioTracks + plainTracks).distinctBy { it.compositeKey }
             }
         }
 
