@@ -1,307 +1,232 @@
 <div align="center">
-
-<img src="https://capsule-render.vercel.app/api?type=waving&color=0:0f0c29,50:302b63,100:24243e&height=220&section=header&text=AUREN&fontSize=80&fontColor=ffffff&fontAlignY=38&desc=Pure%20sound.%20Zero%20noise.&descAlignY=60&descSize=20" alt="AUREN. Pure sound. Zero noise." width="100%">
-
-![Platform](https://img.shields.io/badge/Platform-Android-3DDC84?style=for-the-badge&logo=android&logoColor=white)
-![Kotlin](https://img.shields.io/badge/Kotlin-Native-7F52FF?style=for-the-badge&logo=kotlin&logoColor=white)
-![Compose](https://img.shields.io/badge/Jetpack_Compose-Material_3-4285F4?style=for-the-badge&logo=jetpackcompose&logoColor=white)
-[![License](https://img.shields.io/badge/License-GPL--3.0-blue?style=for-the-badge&logo=gnu&logoColor=white)](LICENSE)
-
-**More than a music player: every journey gets its own soundtrack.**
-
-[**Journey**](#auren-journey) · [**Dynamic UI**](#dynamic-interface) · [**Features**](#features) · [**Architecture**](#architecture) · [**Build**](#getting-started) · [**Releases**](#signed-releases) · [**Contributing**](#contributing)
-
+ 
+<img src="logo.png" alt="AUREN logo" width="144" height="144">
+ 
+# AUREN
+ 
+**A native Android music player that builds a soundtrack for your journey.**
+ 
+[![Release](https://img.shields.io/github/v/release/ankitkhatrik6/auren-apk?style=flat-square&labelColor=101010&color=e0dcda&label=release)](https://github.com/ankitkhatrik6/auren-apk/releases/latest)
+[![Downloads](https://img.shields.io/github/downloads/ankitkhatrik6/auren-apk/total?style=flat-square&labelColor=101010&color=e0dcda)](https://github.com/ankitkhatrik6/auren-apk/releases)
+[![CI](https://img.shields.io/github/actions/workflow/status/ankitkhatrik6/auren-apk/android-ci.yml?style=flat-square&labelColor=101010&label=build)](https://github.com/ankitkhatrik6/auren-apk/actions/workflows/android-ci.yml)
+[![Stars](https://img.shields.io/github/stars/ankitkhatrik6/auren-apk?style=flat-square&labelColor=101010&color=e0dcda)](https://github.com/ankitkhatrik6/auren-apk/stargazers)
+ 
+![Android 7.0+](https://img.shields.io/badge/Android-7.0%2B-e0dcda?style=flat-square&labelColor=101010&logo=android&logoColor=white)
+![Kotlin](https://img.shields.io/badge/Kotlin-2.4-e0dcda?style=flat-square&labelColor=101010&logo=kotlin&logoColor=white)
+![Jetpack Compose](https://img.shields.io/badge/Jetpack_Compose-Material_3-e0dcda?style=flat-square&labelColor=101010&logo=jetpackcompose&logoColor=white)
+[![License: GPL-3.0](https://img.shields.io/badge/License-GPL--3.0-e0dcda?style=flat-square&labelColor=101010)](LICENSE)
+ 
+[Download](https://github.com/ankitkhatrik6/auren-apk/releases/latest) &nbsp;|&nbsp;
+[Features](#features) &nbsp;|&nbsp;
+[Journey](#journey) &nbsp;|&nbsp;
+[Architecture](#architecture) &nbsp;|&nbsp;
+[Build](#build-from-source) &nbsp;|&nbsp;
+[Contributing](#contributing)
+ 
 </div>
-
+ 
 ---
-
-AUREN brings on-device audio and online music discovery into a calm, dark interface, with a full-screen player, synced lyrics, a five-band equalizer, and a library that stays yours.
-
-> [!NOTE]
-> AUREN is an independent, community-oriented Android project. It is not affiliated with YouTube, Google, LRCLIB, or Kugou.
-
-<div align="center">
-
-<img src="https://cdn.jsdelivr.net/gh/devicons/devicon@2.16.0/icons/android/android-original.svg" width="44" height="44" alt="Android" title="Android">&nbsp;&nbsp;&nbsp;
-<img src="https://cdn.jsdelivr.net/gh/devicons/devicon@2.16.0/icons/kotlin/kotlin-original.svg" width="44" height="44" alt="Kotlin" title="Kotlin">&nbsp;&nbsp;&nbsp;
-<img src="https://cdn.jsdelivr.net/gh/devicons/devicon@2.16.0/icons/jetpackcompose/jetpackcompose-original.svg" width="44" height="44" alt="Jetpack Compose" title="Jetpack Compose">&nbsp;&nbsp;&nbsp;
-<img src="https://cdn.jsdelivr.net/gh/devicons/devicon@2.16.0/icons/androidstudio/androidstudio-original.svg" width="44" height="44" alt="Android Studio" title="Android Studio">&nbsp;&nbsp;&nbsp;
-<img src="https://cdn.jsdelivr.net/gh/devicons/devicon@2.16.0/icons/gradle/gradle-original.svg" width="44" height="44" alt="Gradle" title="Gradle">&nbsp;&nbsp;&nbsp;
-<img src="https://cdn.jsdelivr.net/gh/devicons/devicon@2.16.0/icons/githubactions/githubactions-original.svg" width="44" height="44" alt="GitHub Actions" title="GitHub Actions">&nbsp;&nbsp;&nbsp;
-
-</div>
-
-## AUREN Journey
-
-**Choose where you are going, and AUREN creates a song mix for the trip.** Travel from one place to another with a soundtrack made for that journey, then save the mix to keep it.
-
-```mermaid
-flowchart LR
-    A["Start and destination"] --> B["Route planned"] --> C["Song mix created"] --> D["Travel with location tracking"] --> E["Save the mix"]
-```
-
-- **Plan:** pick a destination and follow the route with foreground location tracking.
-- **Listen:** get a song mix created for the trip.
-- **Keep:** save the mix, and keep journey memories alongside the music.
-
-## Dynamic interface
-
-**The app takes on the colours of what you are playing.** AUREN reads the colour of each song's cover art and restyles the interface to match, so every track has its own atmosphere.
-
-```mermaid
-flowchart LR
-    A["Song plays"] --> B["Cover art loaded"] --> C["Colours taken from the artwork"] --> D["Interface restyled"]
-    D -. "next song" .-> A
-```
-
-- **Artwork-led:** colours follow the cover of the current song.
-- **Always changing:** a new track brings a new look.
-- **Still focused:** built on a dark visual system with adaptive presentation.
-
+ 
+## Overview
+ 
+AUREN plays the audio on your device and discovers music online, in one dark, artwork-driven interface. Its defining feature is **Journey**: choose a destination and AUREN assembles a queue sized to the trip, with room for traffic.
+ 
 ## Features
-
-<table>
-<tr>
-<td width="50%" valign="top">
-
-<img src="https://api.iconify.design/lucide/headphones.svg?color=%237F52FF" width="28" height="28" alt="">
-
-**Device library**
-Browse and play local audio, with favorites, playlists, and listening history.
-
-</td>
-<td width="50%" valign="top">
-
-<img src="https://api.iconify.design/lucide/globe.svg?color=%237F52FF" width="28" height="28" alt="">
-
-**Online discovery**
-Search tracks, artists, albums, and playlists through the InnerTube provider.
-
-</td>
-</tr>
-<tr>
-<td valign="top">
-
-<img src="https://api.iconify.design/lucide/circle-play.svg?color=%237F52FF" width="28" height="28" alt="">
-
-**Seamless playback**
-Queue controls, background playback, lock-screen and notification controls, and a dedicated player.
-
-</td>
-<td valign="top">
-
-<img src="https://api.iconify.design/lucide/mic-vocal.svg?color=%237F52FF" width="28" height="28" alt="">
-
-**Synced lyrics**
-Time-synced lyrics through LRCLIB, with a Kugou lookup fallback.
-
-</td>
-</tr>
-<tr>
-<td valign="top">
-
-<img src="https://api.iconify.design/lucide/sliders-vertical.svg?color=%237F52FF" width="28" height="28" alt="">
-
-**Sound shaping**
-Playback presets and a five-band custom equalizer.
-
-</td>
-<td valign="top">
-
-<img src="https://api.iconify.design/lucide/library.svg?color=%237F52FF" width="28" height="28" alt="">
-
-**A library that remembers**
-Organize playlists, revisit history, and save available device audio for offline playback.
-
-</td>
-</tr>
-<tr>
-<td valign="top">
-
-<img src="https://api.iconify.design/lucide/map.svg?color=%237F52FF" width="28" height="28" alt="">
-
-**AUREN Journey**
-Turns a trip into a song mix you can save. [See how it works](#auren-journey).
-
-</td>
-<td valign="top">
-
-<img src="https://api.iconify.design/lucide/palette.svg?color=%237F52FF" width="28" height="28" alt="">
-
-**Coherent design**
-A dynamic interface that follows your cover art. [See how it works](#dynamic-interface).
-
-</td>
-</tr>
-</table>
-
+ 
+| Area | What you get |
+| :--- | :--- |
+| **Playback** | Background playback, queue, shuffle and repeat, notification and lock-screen controls, restored playback position |
+| **Library** | Local audio, favorites, playlists, saved albums and artists, listening history |
+| **Discovery** | Search tracks, artists, albums and playlists through InnerTube |
+| **Lyrics** | Time-synced lyrics from LRCLIB, with Kugou as fallback |
+| **Sound** | Equalizer with presets and custom bands |
+| **Offline** | Save tracks with cover art and lyrics, resumable transfers, Wi-Fi-only option |
+| **Interface** | Colors extracted from cover art, translucent glass controls, OLED-first dark theme |
+| **Backup** | JSON export and restore of your library, no account required |
+ 
+## Journey
+ 
+```mermaid
+flowchart LR
+    A[Choose destination] --> B[Plan route]
+    B --> C[Build soundtrack]
+    C --> D[Travel with live tracking]
+    D --> E[Keep the memory]
+    C -.-> F[Save for offline]
+```
+ 
+**Sized for real traffic.** The queue is deliberately longer than the estimated travel time, so the music does not run out in a jam. Trips up to 15 minutes get at least 8 extra minutes; longer trips get 45% extra, bounded between 8 and 20 minutes.
+ 
+```mermaid
+xychart-beta
+    title "Target music length by estimated trip time"
+    x-axis "Trip (minutes)" [5, 10, 20, 30, 45, 60]
+    y-axis "Music (minutes)" 0 --> 90
+    bar [13, 18.5, 29, 43.5, 65, 80]
+```
+ 
+**Familiar, not repetitive.** When enough tracks are available, roughly three similar-song discoveries are queued for each favorite or recent play.
+ 
+```mermaid
+pie showData
+    title Target soundtrack blend
+    "Similar discoveries" : 75
+    "Favorites and recent plays" : 25
+```
+ 
+**Offline trips.** A saved journey stores the route, queues its soundtrack for download and caches map tiles along the corridor.
+ 
+## Dynamic interface
+ 
+```mermaid
+flowchart LR
+    A[Track starts] --> B[Load cover art] --> C[Extract palette] --> D[Restyle interface]
+```
+ 
+When nothing has played yet, AUREN falls back to a brushed-silver accent.
+ 
+## Install
+ 
+1. Download the APK from the [latest release](https://github.com/ankitkhatrik6/auren-apk/releases/latest).
+2. Open it on a device running Android 7.0 (API 24) or newer.
+3. Allow installation from your browser or file manager when Android asks.
+ 
+| Permission | Why it is needed |
+| :--- | :--- |
+| Music and audio / storage | Read the audio on your device |
+| Location | Plan and track a Journey |
+| Notifications | Playback and journey controls |
+ 
 ## Architecture
-
+ 
 ```mermaid
 flowchart TD
-    UI["Jetpack Compose + Material 3"] --> B["Provider and repository boundaries"]
-    B --> L["Local audio"]
-    B --> D["Music discovery<br/>InnerTubeX"]
-    B --> Y["Lyrics<br/>LRCLIB / Kugou"]
-    B --> J["Journey<br/>Photon / Nominatim / OSRM"]
-    UI --> P["AndroidX Media3<br/>playback and sessions"]
-    B --> S[("Room + DataStore")]
+    subgraph Presentation
+        UI[Compose screens] --> VM[ViewModels]
+    end
+    subgraph Core
+        DOM[Domain models and repository contracts]
+        PB[Media3 playback service]
+        JR[Journey engine]
+    end
+    subgraph Data
+        DB[(Room and DataStore)]
+        LOCAL[Device audio]
+        NET[InnerTubeX, LRCLIB, Kugou]
+        MAPS[Photon, Nominatim, OSRM, OpenStreetMap]
+    end
+    VM --> DOM
+    VM --> PB
+    VM --> JR
+    DOM --> DB
+    DOM --> LOCAL
+    DOM --> NET
+    JR --> MAPS
+    JR --> DB
 ```
-
+ 
 | Layer | Technology |
 | :--- | :--- |
-| Language | Kotlin |
-| Interface | Jetpack Compose, Material 3 |
+| Language | Kotlin, coroutines |
+| Interface | Jetpack Compose, Material 3, Coil, Palette |
 | Playback | AndroidX Media3 |
-| Storage | Room (library and journeys), DataStore (preferences) |
-| Maps and routing | Photon, Nominatim, OSRM |
-
-Journey search and routing use public OpenStreetMap ecosystem services. These community services have their own usage policies and availability; AUREN does not operate them.
-
-### Lyrics lookup
-
+| Persistence | Room, DataStore |
+| Networking | OkHttp, Ktor, Moshi |
+| Maps and location | osmdroid, Play Services Location |
+ 
+## Codebase
+ 
+About 31,000 lines of Kotlin across 72 source files.
+ 
 ```mermaid
-sequenceDiagram
-    participant P as Player
-    participant L as LRCLIB
-    participant K as Kugou
-    P->>L: Request synced lyrics
-    alt Found
-        L-->>P: Synced lyrics
-    else Not found
-        P->>K: Fallback lookup
-        K-->>P: Result, if available
-    end
+pie showData
+    title Lines of Kotlin by package
+    "ui" : 18376
+    "data" : 6285
+    "playback" : 2386
+    "journey" : 1992
+    "domain" : 1100
+    "app entry and DI" : 1211
 ```
-
-### Feature map
-
+ 
 ```mermaid
-mindmap
-  root((AUREN))
-    Listen
-      Local audio
-      Online discovery
-      Background playback
-    Personalize
-      Favorites and playlists
-      Listening history
-      Five-band equalizer
-    Experience
-      Synced lyrics
-      Artwork-led colors
-      Journey song mixes
+xychart-beta
+    title "Unit tests by area (48 total)"
+    x-axis [Core, Journey, Robolectric, TilePlanner, Recommend, Streams, Downloads, Soundtrack, Sample]
+    y-axis "Tests" 0 --> 24
+    bar [21, 6, 6, 4, 4, 2, 2, 2, 1]
 ```
-
-## Getting started
-
-### Requirements
-
-- Android Studio with a JDK compatible with the Gradle wrapper
-- Android SDK Platform 37 and Android SDK Build Tools
-- A device or emulator running Android 7.0 (API 24) or newer
-
-### Build and install
-
+ 
+## Build from source
+ 
+Requirements: JDK 21 (used by CI), Android SDK Platform 37, and a recent Android Studio.
+ 
 ```bash
 git clone https://github.com/ankitkhatrik6/auren-apk.git
-cd AUREN
-./gradlew assembleDebug   # build the debug APK
-./gradlew installDebug    # install on a connected device
+cd auren-apk
+./gradlew :app:testDebugUnitTest   # run unit tests
+./gradlew :app:assembleDebug       # build a debug APK
+./gradlew :app:installDebug        # install on a connected device
 ```
-
-The APK is written to `app/build/outputs/apk/debug/app-debug.apk`. Debug APKs are for development, not production releases.
-
-> [!TIP]
-> Google Services configuration is optional; Gradle only warns when `google-services.json` is absent. The documented build needs no secrets or private service keys.
-
-## Signed releases
-
-The **AUREN Android CI** workflow runs unit tests and builds an unsigned debug APK on pushes and pull requests. It keeps no Actions artifacts, so routine runs don't use your artifact storage quota.
-
+ 
+Output: `app/build/outputs/apk/debug/app-debug.apk`. No API keys are required, and `google-services.json` is optional.
+ 
+## Releases
+ 
 ```mermaid
 flowchart LR
-    A["Push or pull request"] --> B["Unit tests"] --> C["Unsigned debug APK"]
-    D["v* tag or manual run"] --> E["Decode keystore"] --> F["Signed app-release.apk"] --> G["GitHub Release"]
+    A[Push or pull request] --> B[Unit tests] --> C[Debug build]
+    D[Version tag or manual run] --> E[Tests] --> F[Signed APK] --> G[GitHub Release]
 ```
-
+ 
 <details>
-<summary><b>Publish a signed APK (no paid signing service)</b></summary>
-
+<summary><b>Signing setup for maintainers and forks</b></summary>
+ 
 <br>
-
-**1. Create a release keystore and back it up**
-
+ 
+Create a keystore and keep a secure backup. Never commit it.
+ 
 ```bash
 keytool -genkeypair -v -keystore auren-release.jks -alias auren \
   -keyalg RSA -keysize 2048 -validity 10000
 base64 -w 0 auren-release.jks > auren-release.jks.base64
 ```
-
-**2. Add repository secrets** under **Settings → Secrets and variables → Actions → New repository secret**
-
+ 
+Add these under **Settings > Secrets and variables > Actions**:
+ 
 | Secret | Value |
 | :--- | :--- |
-| `ANDROID_KEYSTORE_BASE64` | Full contents of `auren-release.jks.base64` |
+| `ANDROID_KEYSTORE_BASE64` | Contents of the base64 file |
 | `ANDROID_KEYSTORE_PASSWORD` | Keystore password |
-| `ANDROID_KEY_ALIAS` | `auren`, or the alias you chose |
-| `ANDROID_KEY_PASSWORD` | Password for that key |
-
-**3. Tag a release**
-
-Increase `versionCode` and update `versionName` in `app/build.gradle.kts`, commit, then create and push a matching tag (for example `v1.1.0`). Pushing a `v*` tag runs the signed release job. You can also select **AUREN Android CI → Run workflow**, choose the release branch, and enter a release tag; a manual run always attempts a signed release.
-
-The workflow builds `app-release.apk` and attaches it directly to a GitHub Release, with no Actions artifact and no external signing service. The keystore is decoded only into the runner's temporary directory.
-
+| `ANDROID_KEY_ALIAS` | Key alias |
+| `ANDROID_KEY_PASSWORD` | Key password |
+ 
+Push a tag such as `v1.4.0`, or run the **AUREN Android CI** workflow manually.
+ 
 </details>
-
-> [!CAUTION]
-> Never commit the keystore or its base64 file. Keep a secure backup: losing the signing key prevents compatible future updates. Android only accepts an update with a higher version code and the same signing key.
-
-## How the app is put together
-
-AUREN is a native Kotlin application using Jetpack Compose and Material 3 for its interface. AndroidX Media3 handles playback and media sessions. Room stores library and journey data, while DataStore keeps preferences. Provider and repository boundaries keep local audio, music discovery, lyrics, and journey services separate from the screens that use them.
-
-Journey search and routing use public OpenStreetMap ecosystem services (Photon, Nominatim, and OSRM). These community services have their own usage policies and availability; they are not operated by AUREN.
-
-## Music sources and rights
-
-Online discovery and stream resolution use InnerTubeX to communicate with YouTube Music endpoints. AUREN is an independent client and is not endorsed by YouTube or Google. Provider availability can change, and online content remains subject to the rights and terms of its providers and owners.
-
-Offline saving is intended for audio files already in your device library. AUREN provides no general-purpose download feature for online streams. Only save or share media when you have the right to do so.
-
-Lyrics come from third-party catalogs; their coverage, timing, and availability are outside AUREN's control.
-
-> [!IMPORTANT]
-> AUREN is under active development. Features, provider behavior, and supported Android versions may change. Current application ID: `com.auren.music`.
-
+ 
 ## Contributing
-
-Bug reports and focused contributions are welcome.
-
-- **Issues:** include the device or emulator, Android version, steps to reproduce, and relevant logs with personal data removed.
-- **Code:** keep the scope clear and describe the behavior you verified.
-
+ 
+1. Open an issue with your device, Android version and steps to reproduce. Remove personal data from logs.
+2. Fork the repository and create a focused branch.
+3. Run `./gradlew :app:testDebugUnitTest`.
+4. Open a pull request describing what you changed and how you verified it.
+ 
+## Star history
+ 
+<a href="https://star-history.com/#ankitkhatrik6/auren-apk&Date">
+  <img src="https://api.star-history.com/svg?repos=ankitkhatrik6/auren-apk&type=Date" alt="Star history chart" width="100%">
+</a>
+ 
+## Legal
+ 
+AUREN is an independent project, not affiliated with or endorsed by YouTube, Google, LRCLIB or Kugou. Online content belongs to its respective owners and is subject to the provider's terms. Download and share only media you have the right to use. Map data is from OpenStreetMap contributors; public geocoding, routing and tile services have their own usage policies.
+ 
 ## License
-
-AUREN's source code is licensed under the **GNU General Public License, version 3**. See [`LICENSE`](LICENSE) for the complete terms. Third-party components may carry their own licenses; see [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md) and the upstream projects.
-
-```text
-Copyright (C) 2026 Ankit Khatri KC
-```
-
-Unless a file or its upstream project says otherwise, AUREN project files are distributed under GPL-3.0. The GPL grants broad rights to use, study, modify, and redistribute the covered code; it does not grant rights to third-party music, artwork, names, or services.
-
+ 
+Copyright (C) 2026 Ankit Khatri KC. Released under the [GNU General Public License v3.0](LICENSE). Third-party components are listed in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+ 
 ## Acknowledgements
-
-Built on the work of the Android, Kotlin, Jetpack Compose, Media3, InnerTubeX, OpenStreetMap, and open-source communities. Details are in [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md).
-
-<div align="center">
-
----
-
-**If AUREN sounds good to you, consider starring the repository**
-
-<img src="https://capsule-render.vercel.app/api?type=waving&color=0:24243e,50:302b63,100:0f0c29&height=100&section=footer" alt="" width="100%">
-
-</div>
+ 
+[InnerTubeX](https://github.com/MetrolistGroup/innertubex), AndroidX Media3, Jetpack Compose, OpenStreetMap, OSRM, Photon and LRCLIB.
+ 
