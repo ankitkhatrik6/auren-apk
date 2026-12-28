@@ -83,18 +83,7 @@ private fun createObsidianDarkTileFilter(): ColorMatrixColorFilter {
 }
 
 private fun ensureOsmConfigured(context: Context) {
-    val cfg = Configuration.getInstance()
-    val version = runCatching {
-        context.packageManager.getPackageInfo(context.packageName, 0).versionName
-    }.getOrNull().orEmpty().ifBlank { "1.0" }
-    cfg.userAgentValue = "AUREN/$version (${context.packageName})"
-    val basePath = File(context.cacheDir, "osmdroid").apply { mkdirs() }
-    val tileCache = File(basePath, "tiles").apply { mkdirs() }
-    // Clean up any leftover Carto tiles that returned API-key watermark images
-    File(tileCache, "CartoDarkMatter").takeIf { it.exists() }?.deleteRecursively()
-    cfg.osmdroidBasePath = basePath
-    cfg.osmdroidTileCache = tileCache
-    cfg.expirationOverrideDuration = 1000L * 60L * 60L * 24L * 7L
+    com.auren.music.journey.OfflineJourneyManager.ensurePersistentOsmStorage(context)
 }
 
 @Composable

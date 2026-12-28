@@ -99,6 +99,13 @@ fun DownloadEntity.toDomain(): DownloadItem =
         totalBytes = totalBytes,
         state = runCatching { DownloadState.valueOf(state) }.getOrDefault(DownloadState.QUEUED),
         errorMessage = errorMessage,
+        providerId = ProviderId.fromKey(providerId),
+        externalId = externalId,
+        album = album,
+        durationMs = durationMs,
+        mimeType = mimeType,
+        hasLyrics = hasLyrics,
+        remoteArtworkUrl = remoteArtworkUrl,
     )
 
 /** Removes duplicate tracks while keeping first occurrence and preserving provider IDs. */

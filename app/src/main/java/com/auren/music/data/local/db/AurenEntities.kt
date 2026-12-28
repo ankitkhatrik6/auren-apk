@@ -140,6 +140,13 @@ data class DownloadEntity(
     val state: String,
     val errorMessage: String?,
     val updatedAtEpochMs: Long,
+    val providerId: String = "local",
+    val externalId: String = "",
+    val album: String? = null,
+    val durationMs: Long = 0L,
+    val mimeType: String? = null,
+    val hasLyrics: Boolean = false,
+    val remoteArtworkUrl: String? = null,
 )
 
 @Entity(tableName = "local_audio_files")

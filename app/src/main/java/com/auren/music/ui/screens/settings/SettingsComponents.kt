@@ -58,7 +58,11 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.auren.music.R
+import com.auren.music.ui.components.AurenGlassTextShadow
 import com.auren.music.ui.components.GlassControlPill
+import com.auren.music.ui.components.GlassEffectStyle
+import com.auren.music.ui.components.LiquidGlassSurface
+import com.auren.music.ui.components.ShadowedGlassIcon
 import com.auren.music.ui.theme.AurenEditorialType
 import com.auren.music.ui.theme.AurenTextMuted
 import com.auren.music.ui.theme.AurenTextPrimary
@@ -76,7 +80,7 @@ enum class SettingsCategory(
     DOWNLOADS("Downloads", "Offline quality & Wi-Fi rules"),
     LIBRARY("Library", "Default sorting & local media indexing"),
     STORAGE("Storage & Data", "Real cache sizes, cleanup & backups"),
-    ABOUT("About AUREN", "Version, diagnostics & open-source credits"),
+    ABOUT("About AUREN", "About, changelog & open-source credits"),
 }
 
 data class SettingsConfirmRequest(
@@ -140,69 +144,72 @@ fun SettingsSearchBar(
     accent: Color,
     modifier: Modifier = Modifier,
 ) {
-    val borderColor by animateColorAsState(
-        targetValue = if (query.isNotBlank()) accent.copy(alpha = 0.55f) else Color.White.copy(alpha = 0.10f),
-        animationSpec = tween(180),
-        label = "settings_search_border",
-    )
-    Row(
+    LiquidGlassSurface(
         modifier = modifier
             .fillMaxWidth()
-            .heightIn(min = 50.dp)
-            .clip(RoundedCornerShape(16.dp))
-            .background(
-                Brush.horizontalGradient(
-                    listOf(Color(0xFF16161C), Color(0xFF121216)),
-                ),
-            )
-            .border(0.85.dp, borderColor, RoundedCornerShape(16.dp))
-            .padding(start = 14.dp, end = if (query.isNotEmpty()) 4.dp else 14.dp),
-        verticalAlignment = Alignment.CenterVertically,
+            .heightIn(min = 50.dp),
+        shape = RoundedCornerShape(25.dp),
+        style = GlassEffectStyle.CLEAR,
+        isInteractive = true,
+        tintColor = Color.White,
+        tintAlpha = 0.04f,
+        baseAlpha = 0.18f,
+        elevated = false,
+        borderAlpha = 0.12f,
+        darkScrimAlpha = 0f,
+        enableBlur = true,
     ) {
-        Icon(
-            imageVector = Icons.Filled.Search,
-            contentDescription = null,
-            tint = if (query.isNotBlank()) accent else AurenTextMuted,
-            modifier = Modifier.size(19.dp),
-        )
-        Spacer(Modifier.width(10.dp))
-        Box(
+        Row(
             modifier = Modifier
-                .weight(1f)
-                .padding(vertical = 12.dp),
-            contentAlignment = Alignment.CenterStart,
+                .fillMaxWidth()
+                .padding(start = 14.dp, end = if (query.isNotEmpty()) 4.dp else 14.dp),
+            verticalAlignment = Alignment.CenterVertically,
         ) {
-            if (query.isEmpty()) {
-                Text(
-                    text = "Search settings, EQ, OLED, cache…",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = AurenTextMuted,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
+            ShadowedGlassIcon(
+                imageVector = Icons.Filled.Search,
+                contentDescription = null,
+                tint = if (query.isNotBlank()) accent else Color.White.copy(alpha = 0.85f),
+                modifier = Modifier.size(19.dp),
+            )
+            Spacer(Modifier.width(10.dp))
+            Box(
+                modifier = Modifier
+                    .weight(1f)
+                    .padding(vertical = 13.dp),
+                contentAlignment = Alignment.CenterStart,
+            ) {
+                if (query.isEmpty()) {
+                    Text(
+                        text = "Search settings, EQ, OLED, cache…",
+                        style = MaterialTheme.typography.bodyMedium.copy(shadow = AurenGlassTextShadow),
+                        color = Color.White.copy(alpha = 0.72f),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+                BasicTextField(
+                    value = query,
+                    onValueChange = onQueryChange,
+                    singleLine = true,
+                    textStyle = MaterialTheme.typography.bodyMedium.copy(color = Color.White, shadow = AurenGlassTextShadow),
+                    cursorBrush = SolidColor(accent),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("settings_search_input"),
                 )
             }
-            BasicTextField(
-                value = query,
-                onValueChange = onQueryChange,
-                singleLine = true,
-                textStyle = MaterialTheme.typography.bodyMedium.copy(color = AurenTextPrimary),
-                cursorBrush = SolidColor(accent),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .testTag("settings_search_input"),
-            )
-        }
-        if (query.isNotEmpty()) {
-            IconButton(
-                onClick = { onQueryChange("") },
-                modifier = Modifier.testTag("settings_search_clear"),
-            ) {
-                Icon(
-                    imageVector = Icons.Filled.Close,
-                    contentDescription = "Clear search",
-                    tint = AurenTextSecondary,
-                    modifier = Modifier.size(18.dp),
-                )
+            if (query.isNotEmpty()) {
+                IconButton(
+                    onClick = { onQueryChange("") },
+                    modifier = Modifier.testTag("settings_search_clear"),
+                ) {
+                    ShadowedGlassIcon(
+                        imageVector = Icons.Filled.Close,
+                        contentDescription = "Clear search",
+                        tint = Color.White.copy(alpha = 0.90f),
+                        modifier = Modifier.size(18.dp),
+                    )
+                }
             }
         }
     }
@@ -219,7 +226,7 @@ fun SettingsSectionLabel(
             letterSpacing = 1.6.sp,
             fontWeight = FontWeight.SemiBold,
         ),
-        color = AurenTextMuted,
+        color = Color.White.copy(alpha = 0.68f),
         modifier = modifier.padding(start = 6.dp, bottom = 8.dp),
     )
 }
@@ -227,21 +234,26 @@ fun SettingsSectionLabel(
 @Composable
 fun SettingsGlassCard(
     modifier: Modifier = Modifier,
-    borderTint: Color = Color.White.copy(alpha = 0.08f),
+    borderTint: Color = Color.White.copy(alpha = 0.12f),
     content: @Composable ColumnScope.() -> Unit,
 ) {
-    Column(
-        modifier = modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(22.dp))
-            .background(
-                Brush.verticalGradient(
-                    listOf(Color(0xFF17171C), Color(0xFF111115)),
-                ),
-            )
-            .border(0.75.dp, borderTint, RoundedCornerShape(22.dp)),
-        content = content,
-    )
+    LiquidGlassSurface(
+        modifier = modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(22.dp),
+        style = GlassEffectStyle.CLEAR,
+        tintColor = Color.White,
+        tintAlpha = 0.04f,
+        baseAlpha = 0.18f,
+        elevated = false,
+        borderAlpha = 0.12f,
+        darkScrimAlpha = 0f,
+        enableBlur = true,
+    ) {
+        Column(
+            modifier = Modifier.fillMaxWidth(),
+            content = content,
+        )
+    }
 }
 
 @Composable
@@ -295,8 +307,9 @@ fun SettingsHubTile(
                     style = MaterialTheme.typography.titleSmall.copy(
                         fontSize = 14.5.sp,
                         fontWeight = FontWeight.SemiBold,
+                        shadow = AurenGlassTextShadow,
                     ),
-                    color = AurenTextPrimary,
+                    color = Color.White,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
@@ -305,7 +318,7 @@ fun SettingsHubTile(
                     Box(
                         modifier = Modifier
                             .clip(RoundedCornerShape(6.dp))
-                            .background(iconTint.copy(alpha = 0.15f))
+                            .background(iconTint.copy(alpha = 0.18f))
                             .padding(horizontal = 6.dp, vertical = 2.dp),
                     ) {
                         Text(
@@ -323,17 +336,17 @@ fun SettingsHubTile(
             Spacer(Modifier.height(2.dp))
             Text(
                 text = summary,
-                style = MaterialTheme.typography.bodySmall,
-                color = AurenTextSecondary,
+                style = MaterialTheme.typography.bodySmall.copy(shadow = AurenGlassTextShadow),
+                color = Color.White.copy(alpha = 0.78f),
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
         }
         Spacer(Modifier.width(6.dp))
-        Icon(
+        ShadowedGlassIcon(
             imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
             contentDescription = null,
-            tint = AurenTextMuted,
+            tint = Color.White.copy(alpha = 0.70f),
             modifier = Modifier.size(20.dp),
         )
     }

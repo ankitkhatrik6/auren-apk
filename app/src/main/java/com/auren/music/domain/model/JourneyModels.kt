@@ -166,6 +166,67 @@ enum class MemoryDateFilter(val label: String) {
     THIS_YEAR("This Year"),
 }
 
+enum class OfflineJourneyStatus(val label: String) {
+    SAVING("Saving…"),
+    READY("Saved Offline"),
+    PARTIAL("Partially Saved"),
+    FAILED("Save Failed"),
+    ;
+
+    companion object {
+        fun fromKey(raw: String?): OfflineJourneyStatus =
+            entries.firstOrNull { it.name.equals(raw, ignoreCase = true) } ?: PARTIAL
+    }
+}
+
+data class OfflineJourney(
+    val id: Long,
+    val linkedJourneyId: Long? = null,
+    val title: String,
+    val originName: String,
+    val originLat: Double,
+    val originLon: Double,
+    val destinationName: String,
+    val destinationAddress: String,
+    val destinationLat: Double,
+    val destinationLon: Double,
+    val routeLabel: String,
+    val plannedPoints: List<GeoPointData>,
+    val plannedDistanceMeters: Double,
+    val plannedDurationSeconds: Double,
+    val trackKeys: List<String>,
+    val minZoom: Int,
+    val maxZoom: Int,
+    val expectedTiles: Int,
+    val savedTiles: Int,
+    val tileBytes: Long,
+    val status: OfflineJourneyStatus,
+    val errorMessage: String? = null,
+    val savedAtEpochMs: Long,
+) {
+    fun toRoute(): JourneyRoute = JourneyRoute(
+        id = "offline_$id",
+        label = routeLabel,
+        points = plannedPoints,
+        distanceMeters = plannedDistanceMeters,
+        durationSeconds = plannedDurationSeconds,
+    )
+
+    fun toDestination(): DestinationPlace = DestinationPlace(
+        id = "offline_dest_$id",
+        name = destinationName,
+        subtitle = destinationAddress,
+        address = destinationAddress,
+        lat = destinationLat,
+        lon = destinationLon,
+        isPinned = true,
+        lastUsedAtEpochMs = savedAtEpochMs,
+    )
+
+    val tileProgressFraction: Float
+        get() = if (expectedTiles > 0) (savedTiles.toFloat() / expectedTiles.toFloat()).coerceIn(0f, 1f) else 0f
+}
+
 object JourneyGeoMath {
     private const val EARTH_RADIUS_METERS = 6_371_000.0
 

@@ -54,6 +54,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -69,7 +70,11 @@ import com.auren.music.domain.model.LyricsSourceId
 import com.auren.music.domain.model.MiniPlayerStyle
 import com.auren.music.domain.model.PlayerArtworkStyle
 import com.auren.music.domain.model.Track
+import androidx.compose.runtime.CompositionLocalProvider
+import com.auren.music.ui.components.LocalLiquidGlassBackdrop
 import com.auren.music.ui.components.PlayerEqualizerSheet
+import com.auren.music.ui.components.liquidGlassBackdropSource
+import com.auren.music.ui.components.rememberLiquidGlassBackdropState
 import com.auren.music.ui.screens.settings.AboutSettingsContent
 import com.auren.music.ui.screens.settings.AppearanceSettingsContent
 import com.auren.music.ui.screens.settings.AudioSettingsContent
@@ -397,31 +402,57 @@ fun SettingsScreen(
         )
     }
 
+    val settingsBackdrop = rememberLiquidGlassBackdropState()
     Box(
         modifier = modifier
             .fillMaxSize()
-            .background(MaterialTheme.colorScheme.background)
-            .windowInsetsPadding(WindowInsets.statusBars)
-            .windowInsetsPadding(WindowInsets.navigationBars),
+            .background(MaterialTheme.colorScheme.background),
         contentAlignment = Alignment.TopCenter,
     ) {
-        AnimatedContent(
-            targetState = activeCategory,
-            transitionSpec = {
-                val dur = if (reducedMotion) 90 else 240
-                if (targetState != SettingsCategory.HUB && initialState == SettingsCategory.HUB) {
-                    (slideInHorizontally(tween(dur)) { it / 5 } + fadeIn(tween(dur))) togetherWith
-                        (slideOutHorizontally(tween(dur)) { -it / 6 } + fadeOut(tween(dur)))
-                } else {
-                    (slideInHorizontally(tween(dur)) { -it / 6 } + fadeIn(tween(dur))) togetherWith
-                        (slideOutHorizontally(tween(dur)) { it / 5 } + fadeOut(tween(dur)))
-                }
-            },
-            label = "settings_category_nav",
+        // Subtle ambient obsidian glow layer sampled by clear Liquid Glass cards in Settings
+        Box(
             modifier = Modifier
                 .fillMaxSize()
-                .widthIn(max = 680.dp),
-        ) { category ->
+                .liquidGlassBackdropSource(settingsBackdrop)
+                .background(
+                    Brush.radialGradient(
+                        colors = listOf(
+                            accent.copy(alpha = if (settings.amoledBlack) 0.14f else 0.22f),
+                            Color.Transparent,
+                        ),
+                        radius = 1250f,
+                    ),
+                )
+                .background(
+                    Brush.verticalGradient(
+                        colors = listOf(
+                            Color.White.copy(alpha = 0.03f),
+                            Color.Transparent,
+                            accent.copy(alpha = if (settings.amoledBlack) 0.05f else 0.09f),
+                        ),
+                    ),
+                ),
+        )
+        CompositionLocalProvider(LocalLiquidGlassBackdrop provides settingsBackdrop) {
+            AnimatedContent(
+                targetState = activeCategory,
+                transitionSpec = {
+                    val dur = if (reducedMotion) 90 else 240
+                    if (targetState != SettingsCategory.HUB && initialState == SettingsCategory.HUB) {
+                        (slideInHorizontally(tween(dur)) { it / 5 } + fadeIn(tween(dur))) togetherWith
+                            (slideOutHorizontally(tween(dur)) { -it / 6 } + fadeOut(tween(dur)))
+                    } else {
+                        (slideInHorizontally(tween(dur)) { -it / 6 } + fadeIn(tween(dur))) togetherWith
+                            (slideOutHorizontally(tween(dur)) { it / 5 } + fadeOut(tween(dur)))
+                    }
+                },
+                label = "settings_category_nav",
+                modifier = Modifier
+                    .fillMaxSize()
+                    .windowInsetsPadding(WindowInsets.statusBars)
+                    .windowInsetsPadding(WindowInsets.navigationBars)
+                    .widthIn(max = 680.dp),
+            ) { category ->
             LazyColumn(
                 modifier = Modifier.fillMaxSize(),
                 contentPadding = PaddingValues(top = 8.dp, bottom = 48.dp),
@@ -699,6 +730,7 @@ fun SettingsScreen(
                         }
                     }
                 }
+            }
             }
         }
     }

@@ -55,6 +55,7 @@ import androidx.compose.material.icons.automirrored.rounded.PlaylistPlay
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.DeleteSweep
 import androidx.compose.material.icons.filled.Download
+import androidx.compose.material.icons.filled.DownloadDone
 import androidx.compose.material.icons.filled.DragHandle
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.FavoriteBorder
@@ -71,6 +72,7 @@ import androidx.compose.material.icons.filled.Shuffle
 import androidx.compose.material.icons.filled.SkipNext
 import androidx.compose.material.icons.filled.SkipPrevious
 import androidx.compose.material.icons.filled.WarningAmber
+import androidx.compose.material.icons.filled.WifiOff
 import androidx.compose.material.icons.rounded.FormatQuote
 import androidx.compose.material.icons.rounded.Style
 import androidx.compose.material.icons.rounded.Tune
@@ -119,6 +121,7 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.auren.music.R
 import com.auren.music.data.lyrics.LyricsParser
+import com.auren.music.domain.model.DownloadState
 import com.auren.music.domain.model.PlayerArtworkStyle
 import com.auren.music.domain.model.RepeatMode as AurenRepeatMode
 import com.auren.music.domain.model.Track
@@ -176,6 +179,8 @@ fun PlayerScreen(
     onCycleRepeat: () -> Unit,
     onToggleFavorite: () -> Unit,
     onDownloadTrack: (Track) -> Unit,
+    downloadState: DownloadState? = null,
+    onRemoveDownload: ((Track) -> Unit)? = null,
     onOpenOptions: (Track) -> Unit,
     onRefreshLyrics: () -> Unit,
     onRetryStream: () -> Unit,
@@ -454,15 +459,48 @@ fun PlayerScreen(
                     }
                     Spacer(Modifier.width(8.dp))
                     IconButton(
-                        onClick = { onDownloadTrack(track) },
+                        onClick = {
+                            if (downloadState == DownloadState.COMPLETED && onRemoveDownload != null) {
+                                onRemoveDownload(track)
+                            } else {
+                                onDownloadTrack(track)
+                            }
+                        },
                         modifier = Modifier.testTag("player_download_button"),
                     ) {
-                        Icon(
-                            imageVector = Icons.Filled.Download,
-                            contentDescription = "Save for offline",
-                            tint = AurenTextSecondary,
-                            modifier = Modifier.size(23.dp),
-                        )
+                        when (downloadState) {
+                            DownloadState.DOWNLOADING, DownloadState.QUEUED -> {
+                                CircularProgressIndicator(
+                                    modifier = Modifier.size(20.dp),
+                                    strokeWidth = 2.dp,
+                                    color = accentColor,
+                                )
+                            }
+                            DownloadState.COMPLETED -> {
+                                Icon(
+                                    imageVector = Icons.Filled.DownloadDone,
+                                    contentDescription = "Saved offline (tap to remove)",
+                                    tint = accentColor,
+                                    modifier = Modifier.size(23.dp),
+                                )
+                            }
+                            DownloadState.WAITING_WIFI -> {
+                                Icon(
+                                    imageVector = Icons.Filled.WifiOff,
+                                    contentDescription = "Waiting for Wi-Fi",
+                                    tint = extras.warning,
+                                    modifier = Modifier.size(22.dp),
+                                )
+                            }
+                            else -> {
+                                Icon(
+                                    imageVector = Icons.Filled.Download,
+                                    contentDescription = "Save for offline",
+                                    tint = AurenTextSecondary,
+                                    modifier = Modifier.size(23.dp),
+                                )
+                            }
+                        }
                     }
                     IconButton(
                         onClick = onToggleFavorite,

@@ -29,6 +29,7 @@ import androidx.compose.material.icons.filled.ArrowDownward
 import androidx.compose.material.icons.filled.ArrowUpward
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Download
+import androidx.compose.material.icons.filled.DownloadDone
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.GridView
@@ -37,6 +38,7 @@ import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.RestartAlt
 import androidx.compose.material.icons.filled.Shuffle
+import androidx.compose.material.icons.filled.WifiOff
 import androidx.compose.material.icons.outlined.FavoriteBorder
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -57,6 +59,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -65,6 +68,9 @@ import com.auren.music.domain.model.AlbumDetail
 import com.auren.music.domain.model.AlbumRef
 import com.auren.music.domain.model.ArtistDetail
 import com.auren.music.domain.model.ArtistRef
+import com.auren.music.domain.model.BatchDownloadSummary
+import com.auren.music.domain.model.DownloadItem
+import com.auren.music.domain.model.DownloadState
 import com.auren.music.domain.model.Track
 import com.auren.music.ui.components.AurenArtwork
 import com.auren.music.ui.components.CreatePlaylistDialog
@@ -98,6 +104,9 @@ fun DetailScreen(
     onGeneratePlaylistCollage: () -> Unit,
     onResetPlaylistCover: () -> Unit,
     onApplyLocalCoverUri: (android.net.Uri) -> Unit = {},
+    downloadsMap: Map<String, DownloadItem> = emptyMap(),
+    onDownloadTracks: (List<Track>, String) -> Unit = { _, _ -> },
+    onRemoveDownloads: (List<Track>) -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     BackHandler(onBack = onBack)
@@ -186,6 +195,7 @@ fun DetailScreen(
                                 onClick = { onPlayTrack(t, d.topTracks) },
                                 onMoreClick = { onTrackMore(t) },
                                 isPlayingNow = t.compositeKey == currentTrackKey,
+                                isDownloaded = downloadsMap[t.compositeKey]?.state == DownloadState.COMPLETED,
                             )
                         }
                     }
@@ -272,6 +282,13 @@ fun DetailScreen(
                                         tint = if (uiState.isSaved) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.onSurface,
                                     )
                                 }
+                                BatchDownloadButton(
+                                    tracks = d.tracks,
+                                    downloadsMap = downloadsMap,
+                                    label = d.title,
+                                    onDownloadTracks = onDownloadTracks,
+                                    onRemoveDownloads = onRemoveDownloads,
+                                )
                             }
                         }
                     }
@@ -281,6 +298,7 @@ fun DetailScreen(
                             onClick = { onPlayTrack(t, d.tracks) },
                             onMoreClick = { onTrackMore(t) },
                             isPlayingNow = t.compositeKey == currentTrackKey,
+                            isDownloaded = downloadsMap[t.compositeKey]?.state == DownloadState.COMPLETED,
                         )
                     }
                 }
@@ -312,6 +330,13 @@ fun DetailScreen(
                                     Spacer(Modifier.width(4.dp))
                                     Text("Shuffle")
                                 }
+                                BatchDownloadButton(
+                                    tracks = p.tracks,
+                                    downloadsMap = downloadsMap,
+                                    label = p.summary.name,
+                                    onDownloadTracks = onDownloadTracks,
+                                    onRemoveDownloads = onRemoveDownloads,
+                                )
                             }
                         }
                     }
@@ -321,6 +346,7 @@ fun DetailScreen(
                             onClick = { onPlayTrack(t, p.tracks) },
                             onMoreClick = { onTrackMore(t) },
                             isPlayingNow = t.compositeKey == currentTrackKey,
+                            isDownloaded = downloadsMap[t.compositeKey]?.state == DownloadState.COMPLETED,
                         )
                     }
                 }
@@ -370,6 +396,13 @@ fun DetailScreen(
                                     Spacer(Modifier.width(4.dp))
                                     Text("Shuffle")
                                 }
+                                BatchDownloadButton(
+                                    tracks = tracks,
+                                    downloadsMap = downloadsMap,
+                                    label = p.name,
+                                    onDownloadTracks = onDownloadTracks,
+                                    onRemoveDownloads = onRemoveDownloads,
+                                )
                             }
                         }
                     }
@@ -378,6 +411,7 @@ fun DetailScreen(
                             TrackListRow(
                                 track = t,
                                 isPlayingNow = t.compositeKey == currentTrackKey,
+                                isDownloaded = downloadsMap[t.compositeKey]?.state == DownloadState.COMPLETED,
                                 onClick = { onPlayTrack(t, tracks) },
                                 onMoreClick = { onRemoveLocalTrack(t.compositeKey) },
                                 modifier = Modifier.weight(1f),
@@ -440,5 +474,69 @@ private fun DetailTopBar(
             Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.cd_back))
         }
         Row { actions() }
+    }
+}
+
+@Composable
+private fun BatchDownloadButton(
+    tracks: List<Track>,
+    downloadsMap: Map<String, DownloadItem>,
+    label: String,
+    onDownloadTracks: (List<Track>, String) -> Unit,
+    onRemoveDownloads: (List<Track>) -> Unit,
+) {
+    if (tracks.isEmpty()) return
+    val extras = LocalAurenColors.current
+    val summary = remember(tracks, downloadsMap) {
+        BatchDownloadSummary.from(tracks, downloadsMap)
+    }
+    IconButton(
+        onClick = {
+            if (summary.isAllDownloaded) {
+                onRemoveDownloads(tracks)
+            } else {
+                onDownloadTracks(tracks, label)
+            }
+        },
+        modifier = Modifier.testTag("detail_batch_download_button"),
+    ) {
+        when {
+            summary.isInProgress -> {
+                Box(contentAlignment = Alignment.Center) {
+                    CircularProgressIndicator(
+                        progress = { summary.progressFraction.coerceIn(0.08f, 1f) },
+                        strokeWidth = 2.dp,
+                        color = extras.adaptive.vibrant,
+                        modifier = Modifier.size(24.dp),
+                    )
+                    Text(
+                        text = "${summary.completedTracks}/${summary.totalTracks}",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurface,
+                    )
+                }
+            }
+            summary.isAllDownloaded -> {
+                Icon(
+                    imageVector = Icons.Filled.DownloadDone,
+                    contentDescription = "All saved offline (tap to remove)",
+                    tint = extras.adaptive.vibrant,
+                )
+            }
+            summary.isWaitingWifi -> {
+                Icon(
+                    imageVector = Icons.Filled.WifiOff,
+                    contentDescription = "Downloads waiting for Wi-Fi",
+                    tint = extras.warning,
+                )
+            }
+            else -> {
+                Icon(
+                    imageVector = Icons.Filled.Download,
+                    contentDescription = "Download all for offline",
+                    tint = MaterialTheme.colorScheme.onSurface,
+                )
+            }
+        }
     }
 }

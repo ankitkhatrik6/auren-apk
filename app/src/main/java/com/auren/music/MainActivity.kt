@@ -21,6 +21,7 @@ import androidx.compose.animation.scaleOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.MaterialTheme
@@ -129,6 +130,7 @@ private fun AurenRoot(container: com.auren.music.di.AurenAppContainer) {
     val history by libraryVm.history.collectAsStateWithLifecycle()
     val historyTimeline by libraryVm.historyTimeline.collectAsStateWithLifecycle()
     val downloads by libraryVm.downloads.collectAsStateWithLifecycle()
+    val downloadsMap by libraryVm.downloadsMap.collectAsStateWithLifecycle()
     val detailState by detailVm.uiState.collectAsStateWithLifecycle()
     val libMessage by libraryVm.statusMessage.collectAsStateWithLifecycle()
     val settingsMessage by settingsVm.statusMessage.collectAsStateWithLifecycle()
@@ -137,9 +139,12 @@ private fun AurenRoot(container: com.auren.music.di.AurenAppContainer) {
     val pinnedDestinations by journeyVm.pinnedDestinations.collectAsStateWithLifecycle()
     val recentDestinations by journeyVm.recentDestinations.collectAsStateWithLifecycle()
     val recentJourneys by journeyVm.recentJourneys.collectAsStateWithLifecycle()
+    val offlineJourneys by journeyVm.offlineJourneys.collectAsStateWithLifecycle()
+    val journeyOfflineProgress by journeyVm.offlineSaveProgress.collectAsStateWithLifecycle()
     val filteredMemories by memoriesVm.filteredJourneys.collectAsStateWithLifecycle()
     val memoryDateFilter by memoriesVm.dateFilter.collectAsStateWithLifecycle()
     val selectedJourneyDetail by memoriesVm.selectedDetail.collectAsStateWithLifecycle()
+    val memoriesOfflineProgress by memoriesVm.offlineSaveProgress.collectAsStateWithLifecycle()
     val memoriesMessage by memoriesVm.statusMessage.collectAsStateWithLifecycle()
 
     // Launch gate: pure-black animated splash -> onboarding (new installs) or main shell (existing installs)
@@ -197,6 +202,10 @@ private fun AurenRoot(container: com.auren.music.di.AurenAppContainer) {
     var pendingExportJson by remember { mutableStateOf<String?>(null) }
 
     // Permissions & SAF pickers
+    val notifPermLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { /* User can proceed regardless of notification choice */ }
+
     val audioPermLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions()
     ) { grants ->
@@ -310,11 +319,16 @@ private fun AurenRoot(container: com.auren.music.di.AurenAppContainer) {
         context.startActivity(Intent.createChooser(intent, "Share track"))
     }
 
+    val requestNotificationsOnly: () -> Unit = {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            notifPermLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+        }
+    }
+
     val triggerLocalScan: () -> Unit = {
         val perms = buildList {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
                 add(Manifest.permission.READ_MEDIA_AUDIO)
-                add(Manifest.permission.POST_NOTIFICATIONS)
             } else {
                 add(Manifest.permission.READ_EXTERNAL_STORAGE)
             }
@@ -346,19 +360,31 @@ private fun AurenRoot(container: com.auren.music.di.AurenAppContainer) {
         reducedMotionPref = settings.reducedMotion,
         crimsonIntensity = settings.crimsonIntensity,
     ) {
-        val showOnboarding = forceReplayOnboarding || (needsOnboarding == true && !showSplash)
+        val resolvedOnboarding = needsOnboarding
+        val showOnboarding = forceReplayOnboarding || resolvedOnboarding == true
 
-        Box(modifier = Modifier.fillMaxSize()) {
-            if (showOnboarding) {
-                OnboardingScreen(
-                    onComplete = {
-                        forceReplayOnboarding = false
-                        needsOnboarding = false
-                        settingsVm.completeOnboarding()
-                    },
-                    onRequestLocalPermissions = triggerLocalScan,
-                )
-            } else {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(MaterialTheme.colorScheme.background),
+        ) {
+            when {
+                // Hold pure black beneath splash until DataStore onboarding flag resolves (zero flash).
+                resolvedOnboarding == null && !forceReplayOnboarding -> Unit
+                showOnboarding -> {
+                    OnboardingScreen(
+                        onComplete = {
+                            val wasReplay = forceReplayOnboarding
+                            forceReplayOnboarding = false
+                            needsOnboarding = false
+                            settingsVm.completeOnboarding()
+                            if (!wasReplay) {
+                                requestNotificationsOnly()
+                            }
+                        },
+                    )
+                }
+                else -> {
                 Scaffold(
                     containerColor = MaterialTheme.colorScheme.background,
                     snackbarHost = { SnackbarHost(snackbarHostState) },
@@ -475,6 +501,12 @@ private fun AurenRoot(container: com.auren.music.di.AurenAppContainer) {
                                         historyInitialMode = HistoryMode.MEMORIES
                                         selectedDest = TopDestination.HISTORY
                                     },
+                                    offlineJourneys = offlineJourneys,
+                                    offlineSaveProgress = journeyOfflineProgress,
+                                    onSaveRouteOffline = journeyVm::saveSelectedRouteOffline,
+                                    onSavePreviewOffline = journeyVm::savePreviewOffline,
+                                    onOpenOfflineJourney = journeyVm::openOfflineJourney,
+                                    onDeleteOfflineJourney = journeyVm::deleteOfflineJourney,
                                 )
                             }
                             is OverlayRoute.Artist, is OverlayRoute.Album, is OverlayRoute.RemotePlaylist, is OverlayRoute.LocalPlaylist -> {
@@ -535,6 +567,9 @@ private fun AurenRoot(container: com.auren.music.di.AurenAppContainer) {
                                             scope.launch { snackbarHostState.showSnackbar(msg) }
                                         }
                                     },
+                                    downloadsMap = downloadsMap,
+                                    onDownloadTracks = libraryVm::downloadTracks,
+                                    onRemoveDownloads = libraryVm::removeDownloads,
                                 )
                             }
                             OverlayRoute.None -> {
@@ -616,21 +651,14 @@ private fun AurenRoot(container: com.auren.music.di.AurenAppContainer) {
                                             onRetryDownload = libraryVm::retryDownload,
                                             onDeleteDownload = libraryVm::deleteDownload,
                                             onPlayDownload = { dl ->
-                                                val path = dl.localFilePath ?: return@LibraryScreen
-                                                val externalId = dl.trackCompositeKey.substringAfter(':')
-                                                container.playerController.playTrack(
-                                                    com.auren.music.domain.model.Track(
-                                                        id = externalId,
-                                                        providerId = com.auren.music.domain.model.ProviderId.LOCAL,
-                                                        externalId = externalId,
-                                                        title = dl.title,
-                                                        artist = dl.artist,
-                                                        artworkUrl = dl.artworkUrl,
-                                                        localUri = android.net.Uri.fromFile(java.io.File(path)).toString(),
-                                                        availability = com.auren.music.domain.model.TrackAvailability.LOCAL,
-                                                    ),
-                                                )
+                                                if (dl.localFilePath == null) return@LibraryScreen
+                                                val completedTracks = downloads
+                                                    .filter { it.state == com.auren.music.domain.model.DownloadState.COMPLETED && it.localFilePath != null }
+                                                    .map { it.toTrack() }
+                                                val target = dl.toTrack()
+                                                container.playerController.playTrack(target, completedTracks.ifEmpty { listOf(target) })
                                             },
+                                            onRetryWaitingDownloads = libraryVm::retryWaitingDownloads,
                                         )
                                         TopDestination.HISTORY -> HistoryScreen(
                                             entries = historyTimeline,
@@ -649,6 +677,8 @@ private fun AurenRoot(container: com.auren.music.di.AurenAppContainer) {
                                             onReplayJourneyAll = memoriesVm::replayJourneyTracks,
                                             onReplayJourneyTrack = memoriesVm::replaySingleTrack,
                                             onDeleteJourney = memoriesVm::deleteJourney,
+                                            offlineSaveProgress = memoriesOfflineProgress,
+                                            onSaveJourneyOffline = memoriesVm::savePastJourneyOffline,
                                         )
                                     }
                                 }
@@ -725,6 +755,8 @@ private fun AurenRoot(container: com.auren.music.di.AurenAppContainer) {
                                     onCycleRepeat = container.playerController::cycleRepeatMode,
                                     onToggleFavorite = { libraryVm.toggleFavorite(curTrack) },
                                     onDownloadTrack = libraryVm::downloadTrack,
+                                    downloadState = downloadsMap[curTrack.compositeKey]?.state,
+                                    onRemoveDownload = { libraryVm.deleteDownload(it.compositeKey) },
                                     onOpenOptions = { optionsTrack = it },
                                     onRefreshLyrics = { container.playerController.refreshLyrics(force = true) },
                                     onRetryStream = container.playerController::retryCurrentTrack,
@@ -823,6 +855,8 @@ private fun AurenRoot(container: com.auren.music.di.AurenAppContainer) {
                         onGoToAlbum = tr.albumId?.let { id -> { openAlbumDetail(tr.providerId, id) } },
                         onShare = { shareTrack(tr) },
                         onDownload = { libraryVm.downloadTrack(tr) },
+                        downloadItem = downloadsMap[tr.compositeKey],
+                        onRemoveDownload = { libraryVm.deleteDownload(tr.compositeKey) },
                     )
                 }
 
@@ -836,6 +870,7 @@ private fun AurenRoot(container: com.auren.music.di.AurenAppContainer) {
                         },
                         onCreateNew = { showCreatePlaylist = true },
                     )
+                }
                 }
             }
 

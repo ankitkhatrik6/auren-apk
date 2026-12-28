@@ -143,9 +143,23 @@ class MusicMetadataRepositoryImpl(
 
 class MusicPlaybackRepositoryImpl(
     private val registry: ProviderRegistry,
+    private val downloadDao: com.auren.music.data.local.db.DownloadDao? = null,
 ) : MusicPlaybackRepository {
-    override suspend fun resolveStream(track: Track, preferHighQuality: Boolean): ResolvedStream =
-        registry.require(track.providerId).resolveStream(track, preferHighQuality)
+    override suspend fun resolveStream(track: Track, preferHighQuality: Boolean): ResolvedStream {
+        // Offline-first: play verified downloaded audio directly from app-private storage (zero network calls).
+        val completed = downloadDao?.getCompletedDownload(track.compositeKey)
+        if (completed != null && !completed.localFilePath.isNullOrBlank()) {
+            val file = java.io.File(completed.localFilePath)
+            if (file.exists() && file.length() > 0L) {
+                return ResolvedStream.Direct(
+                    uri = android.net.Uri.fromFile(file).toString(),
+                    mimeType = completed.mimeType,
+                    expiresAtEpochMs = Long.MAX_VALUE,
+                )
+            }
+        }
+        return registry.require(track.providerId).resolveStream(track, preferHighQuality)
+    }
 
     override fun invalidateStream(track: Track) {
         registry.require(track.providerId).invalidateStream(track)

@@ -291,6 +291,15 @@ interface DownloadDao {
     @Query("SELECT * FROM downloads WHERE trackCompositeKey = :key LIMIT 1")
     suspend fun getDownload(key: String): DownloadEntity?
 
+    @Query("SELECT * FROM downloads WHERE trackCompositeKey = :key AND state = 'COMPLETED' LIMIT 1")
+    suspend fun getCompletedDownload(key: String): DownloadEntity?
+
+    @Query("SELECT * FROM downloads WHERE state = :state ORDER BY updatedAtEpochMs ASC")
+    suspend fun getDownloadsByState(state: String): List<DownloadEntity>
+
+    @Query("SELECT * FROM downloads WHERE state = 'COMPLETED' AND trackCompositeKey IN (:keys)")
+    suspend fun getCompletedDownloadsForKeys(keys: List<String>): List<DownloadEntity>
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsert(entity: DownloadEntity)
 

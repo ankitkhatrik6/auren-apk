@@ -35,6 +35,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -57,8 +58,15 @@ import com.auren.music.domain.model.JourneyRecord
 import com.auren.music.domain.model.MemoryDateFilter
 import com.auren.music.domain.model.Track
 import com.auren.music.ui.components.AurenArtwork
+import com.auren.music.ui.components.AurenGlassTextShadow
 import com.auren.music.ui.components.EmptyStatePanel
 import com.auren.music.ui.components.GlassControlPill
+import com.auren.music.ui.components.GlassEffectStyle
+import com.auren.music.ui.components.LiquidGlassSurface
+import com.auren.music.ui.components.LocalLiquidGlassBackdrop
+import com.auren.music.ui.components.ShadowedGlassIcon
+import com.auren.music.ui.components.liquidGlassBackdropSource
+import com.auren.music.ui.components.rememberLiquidGlassBackdropState
 import com.auren.music.ui.screens.journey.JourneyMemoriesList
 import com.auren.music.ui.theme.AurenEditorialType
 import com.auren.music.ui.theme.AurenTextMuted
@@ -93,6 +101,8 @@ fun HistoryScreen(
     onReplayJourneyAll: (JourneyDetail) -> Unit = {},
     onReplayJourneyTrack: (JourneyDetail, String) -> Unit = { _, _ -> },
     onDeleteJourney: (Long) -> Unit = {},
+    offlineSaveProgress: com.auren.music.ui.viewmodel.OfflineJourneySaveUiState? = null,
+    onSaveJourneyOffline: (JourneyDetail) -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val extras = LocalAurenColors.current
@@ -103,6 +113,7 @@ fun HistoryScreen(
     val uniqueCount = remember(sections) { sections.sumOf { it.entries.size } }
     val allTracks = remember(sections) { sections.flatMap { s -> s.entries.map { it.track } } }
 
+    val historyBackdrop = rememberLiquidGlassBackdropState()
     Box(
         modifier = modifier
             .fillMaxSize()
@@ -110,26 +121,37 @@ fun HistoryScreen(
     ) {
         Box(
             modifier = Modifier
-                .fillMaxWidth()
-                .height(260.dp)
+                .fillMaxSize()
+                .liquidGlassBackdropSource(historyBackdrop)
+                .background(
+                    Brush.radialGradient(
+                        colors = listOf(
+                            extras.adaptive.vibrant.copy(alpha = 0.16f),
+                            Color.Transparent,
+                        ),
+                        radius = 1200f,
+                    )
+                )
                 .background(
                     Brush.verticalGradient(
                         colors = listOf(
-                            extras.adaptive.backgroundCompatible.copy(alpha = 0.45f),
+                            extras.adaptive.backgroundCompatible.copy(alpha = 0.48f),
                             Color.Transparent,
+                            extras.adaptive.vibrant.copy(alpha = 0.06f),
                         )
                     )
                 )
         )
 
-        LazyColumn(
-            modifier = Modifier
-                .fillMaxSize()
-                .windowInsetsPadding(WindowInsets.statusBars)
-                .testTag("history_timeline_list"),
-            contentPadding = PaddingValues(top = 12.dp, bottom = 190.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
+        CompositionLocalProvider(LocalLiquidGlassBackdrop provides historyBackdrop) {
+            LazyColumn(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .windowInsetsPadding(WindowInsets.statusBars)
+                    .testTag("history_timeline_list"),
+                contentPadding = PaddingValues(top = 12.dp, bottom = 190.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
             item(key = "history_header") {
                 Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     Row(
@@ -219,6 +241,8 @@ fun HistoryScreen(
                         onReplayAll = onReplayJourneyAll,
                         onReplayTrack = onReplayJourneyTrack,
                         onDeleteJourney = onDeleteJourney,
+                        offlineSaveProgress = offlineSaveProgress,
+                        onSaveOffline = onSaveJourneyOffline,
                     )
                 }
             } else if (sections.isEmpty()) {
@@ -256,18 +280,28 @@ fun HistoryScreen(
                             HistoryTimelineGrouper.formatPlaybackTime(entry.playedAtEpochMs)
                         }
 
-                        Row(
+                        LiquidGlassSurface(
                             modifier = Modifier
                                 .fillMaxWidth()
+                                .padding(horizontal = 16.dp, vertical = 4.dp)
                                 .clickable { onPlayTrack(entry.track, allTracks) }
-                                .padding(start = 20.dp, end = 6.dp, top = 6.dp, bottom = 6.dp)
                                 .testTag("history_entry_${entry.historyId}"),
-                            verticalAlignment = Alignment.CenterVertically,
+                            shape = RoundedCornerShape(18.dp),
+                            style = GlassEffectStyle.CLEAR,
+                            isInteractive = true,
+                            tintColor = Color.White,
+                            tintAlpha = 0.04f,
+                            baseAlpha = 0.18f,
+                            elevated = false,
+                            borderAlpha = 0.12f,
+                            darkScrimAlpha = 0f,
+                            enableBlur = true,
                         ) {
-                            // Subtle editorial timeline dot & stem
-                            Column(
-                                horizontalAlignment = Alignment.CenterHorizontally,
-                                modifier = Modifier.width(12.dp),
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(start = 12.dp, end = 4.dp, top = 8.dp, bottom = 8.dp),
+                                verticalAlignment = Alignment.CenterVertically,
                             ) {
                                 Box(
                                     modifier = Modifier
@@ -275,61 +309,62 @@ fun HistoryScreen(
                                         .clip(CircleShape)
                                         .background(
                                             if (isPlaying) extras.adaptive.vibrant
-                                            else Color.White.copy(alpha = 0.25f)
+                                            else Color.White.copy(alpha = 0.45f)
                                         )
                                 )
-                            }
-                            Spacer(Modifier.width(10.dp))
-                            AurenArtwork(
-                                url = entry.track.artworkUrl,
-                                contentDescription = entry.track.title,
-                                cornerRadius = 10.dp,
-                                modifier = Modifier.size(50.dp),
-                            )
-                            Spacer(Modifier.width(13.dp))
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = entry.track.title,
-                                    style = MaterialTheme.typography.titleMedium,
-                                    color = if (isPlaying) extras.adaptive.vibrant else AurenTextPrimary,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
+                                Spacer(Modifier.width(10.dp))
+                                AurenArtwork(
+                                    url = entry.track.artworkUrl,
+                                    contentDescription = entry.track.title,
+                                    cornerRadius = 10.dp,
+                                    modifier = Modifier.size(48.dp),
                                 )
-                                Spacer(Modifier.height(2.dp))
-                                Text(
-                                    text = buildString {
-                                        append(entry.track.artist)
-                                        append("  •  ")
-                                        append(timeLabel)
-                                    },
-                                    style = AurenEditorialType.tabularMeta.copy(fontSize = 12.sp),
-                                    color = AurenTextSecondary,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
-                            }
-                            IconButton(onClick = { onTrackMore(entry.track) }) {
-                                Icon(
-                                    Icons.Filled.MoreVert,
-                                    contentDescription = stringResource(R.string.cd_more_options),
-                                    tint = AurenTextSecondary,
-                                    modifier = Modifier.size(19.dp),
-                                )
-                            }
-                            IconButton(
-                                onClick = { onRemoveEntry(entry.historyId) },
-                                modifier = Modifier.testTag("history_remove_${entry.historyId}"),
-                            ) {
-                                Icon(
-                                    Icons.Filled.Close,
-                                    contentDescription = "Remove from history",
-                                    tint = AurenTextMuted,
-                                    modifier = Modifier.size(17.dp),
-                                )
+                                Spacer(Modifier.width(12.dp))
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = entry.track.title,
+                                        style = MaterialTheme.typography.titleMedium.copy(shadow = AurenGlassTextShadow),
+                                        color = if (isPlaying) extras.adaptive.vibrant else Color.White,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                    Spacer(Modifier.height(2.dp))
+                                    Text(
+                                        text = buildString {
+                                            append(entry.track.artist)
+                                            append("  •  ")
+                                            append(timeLabel)
+                                        },
+                                        style = AurenEditorialType.tabularMeta.copy(fontSize = 12.sp, shadow = AurenGlassTextShadow),
+                                        color = Color.White.copy(alpha = 0.80f),
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                }
+                                IconButton(onClick = { onTrackMore(entry.track) }) {
+                                    ShadowedGlassIcon(
+                                        Icons.Filled.MoreVert,
+                                        contentDescription = stringResource(R.string.cd_more_options),
+                                        tint = Color.White.copy(alpha = 0.90f),
+                                        modifier = Modifier.size(19.dp),
+                                    )
+                                }
+                                IconButton(
+                                    onClick = { onRemoveEntry(entry.historyId) },
+                                    modifier = Modifier.testTag("history_remove_${entry.historyId}"),
+                                ) {
+                                    ShadowedGlassIcon(
+                                        Icons.Filled.Close,
+                                        contentDescription = "Remove from history",
+                                        tint = Color.White.copy(alpha = 0.72f),
+                                        modifier = Modifier.size(17.dp),
+                                    )
+                                }
                             }
                         }
                     }
                 }
+            }
             }
         }
     }

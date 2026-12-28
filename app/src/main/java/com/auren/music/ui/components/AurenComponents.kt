@@ -40,6 +40,7 @@ import androidx.compose.material.icons.automirrored.filled.QueueMusic
 import androidx.compose.material.icons.filled.Album
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Download
+import androidx.compose.material.icons.filled.DownloadDone
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.FavoriteBorder
 import androidx.compose.material.icons.filled.FolderOpen
@@ -319,6 +320,7 @@ fun TrackListRow(
     showProvider: Boolean = false,
     leadingIndex: Int? = null,
     trailingMeta: String? = null,
+    isDownloaded: Boolean = false,
 ) {
     val extras = LocalAurenColors.current
     val interactionSource = remember { MutableInteractionSource() }
@@ -385,6 +387,14 @@ fun TrackListRow(
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f, fill = false),
                 )
+                if (isDownloaded) {
+                    Icon(
+                        imageVector = Icons.Filled.DownloadDone,
+                        contentDescription = "Saved offline",
+                        tint = extras.adaptive.vibrant,
+                        modifier = Modifier.size(13.dp),
+                    )
+                }
                 if (showProvider && track.providerId == ProviderId.LOCAL) {
                     ProviderTag(track.providerId)
                 }
@@ -1119,6 +1129,8 @@ fun TrackOptionsSheet(
     onGoToAlbum: (() -> Unit)?,
     onShare: () -> Unit,
     onDownload: () -> Unit,
+    downloadItem: com.auren.music.domain.model.DownloadItem? = null,
+    onRemoveDownload: (() -> Unit)? = null,
 ) {
     ModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -1156,7 +1168,44 @@ fun TrackOptionsSheet(
                 null,
             ) { onDismiss(); onToggleFavorite() }
             SheetActionRow(Icons.AutoMirrored.Filled.PlaylistAdd, "Add to playlist", null) { onDismiss(); onAddToPlaylist() }
-            SheetActionRow(Icons.Filled.Download, "Save for offline", if (track.providerId == com.auren.music.domain.model.ProviderId.LOCAL) "Store audio in AUREN" else "Available for device audio files",) { onDismiss(); onDownload() }
+            when (downloadItem?.state) {
+                com.auren.music.domain.model.DownloadState.COMPLETED -> {
+                    SheetActionRow(
+                        Icons.Filled.DownloadDone,
+                        "Saved offline",
+                        buildString {
+                            append("Audio & cover art")
+                            if (downloadItem.hasLyrics) append(" • Lyrics cached")
+                            if (onRemoveDownload != null) append(" • Tap to remove")
+                        },
+                    ) {
+                        onDismiss()
+                        onRemoveDownload?.invoke()
+                    }
+                }
+                com.auren.music.domain.model.DownloadState.WAITING_WIFI -> {
+                    SheetActionRow(
+                        Icons.Filled.WifiOff,
+                        "Waiting for Wi-Fi",
+                        "Tap to retry or adjust Wi-Fi-only in Settings",
+                    ) { onDismiss(); onDownload() }
+                }
+                com.auren.music.domain.model.DownloadState.DOWNLOADING,
+                com.auren.music.domain.model.DownloadState.QUEUED -> {
+                    SheetActionRow(
+                        Icons.Filled.Download,
+                        "Downloading…",
+                        "Saving audio, cover art, and lyrics",
+                    ) { onDismiss() }
+                }
+                else -> {
+                    SheetActionRow(
+                        Icons.Filled.Download,
+                        "Save for offline",
+                        "Downloads audio, cover art, and synced lyrics",
+                    ) { onDismiss(); onDownload() }
+                }
+            }
             if (onGoToArtist != null) {
                 SheetActionRow(Icons.Filled.Person, "Open artist", null) { onDismiss(); onGoToArtist() }
             }

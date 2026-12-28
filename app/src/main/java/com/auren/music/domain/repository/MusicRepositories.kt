@@ -4,6 +4,7 @@ import com.auren.music.domain.model.AlbumDetail
 import com.auren.music.domain.model.ArtistDetail
 import com.auren.music.domain.model.BrowseCategory
 import com.auren.music.domain.model.DownloadItem
+import com.auren.music.domain.model.DownloadState
 import com.auren.music.domain.model.HomeSection
 import com.auren.music.domain.model.LyricsDocument
 import com.auren.music.domain.model.LyricsSourceId
@@ -102,12 +103,23 @@ interface LyricsProvider {
 
 interface DownloadRepository {
     fun observeDownloads(): Flow<List<DownloadItem>>
+    suspend fun enqueueDownload(track: Track): Result<DownloadState>
+    suspend fun enqueueBatchDownload(tracks: List<Track>): Result<BatchEnqueueResult>
     suspend fun enqueueAuthorizedDownload(track: Track, authorizedUrl: String): Result<Unit>
     suspend fun saveLocalTrack(track: Track): Result<Unit>
     suspend fun pause(trackCompositeKey: String)
     suspend fun resume(trackCompositeKey: String)
     suspend fun cancel(trackCompositeKey: String)
     suspend fun retry(trackCompositeKey: String)
+    suspend fun retryWaitingForWifi(): Int
+    suspend fun getCompletedDownload(trackCompositeKey: String): DownloadItem?
+    suspend fun getDownloadsForKeys(keys: List<String>): List<DownloadItem>
     suspend fun deleteDownloadedFile(trackCompositeKey: String)
     suspend fun getTotalDownloadedBytes(): Long
 }
+
+data class BatchEnqueueResult(
+    val queuedCount: Int,
+    val waitingWifiCount: Int,
+    val alreadySavedCount: Int,
+)

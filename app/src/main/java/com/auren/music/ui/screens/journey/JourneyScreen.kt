@@ -41,7 +41,10 @@ import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Bookmark
 import androidx.compose.material.icons.filled.BookmarkBorder
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.Directions
+import androidx.compose.material.icons.filled.Download
+import androidx.compose.material.icons.filled.DownloadDone
 import androidx.compose.material.icons.filled.LocationOff
 import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.filled.MyLocation
@@ -58,6 +61,7 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
@@ -91,6 +95,8 @@ import com.auren.music.domain.model.GeoPointData
 import com.auren.music.domain.model.JourneyGeoMath
 import com.auren.music.domain.model.JourneyRecord
 import com.auren.music.domain.model.JourneyStatus
+import com.auren.music.domain.model.OfflineJourney
+import com.auren.music.domain.model.OfflineJourneyStatus
 import com.auren.music.domain.model.SoundtrackMode
 import com.auren.music.domain.model.SoundtrackPreview
 import com.auren.music.journey.ActiveJourneySnapshot
@@ -110,6 +116,8 @@ import com.auren.music.ui.theme.AurenTextMuted
 import com.auren.music.ui.theme.AurenTextPrimary
 import com.auren.music.ui.theme.AurenTextSecondary
 import com.auren.music.ui.viewmodel.JourneyExploreUiState
+import com.auren.music.ui.viewmodel.OfflineJourneySaveUiState
+import com.auren.music.ui.viewmodel.SettingsStorageStats
 import kotlinx.coroutines.flow.StateFlow
 
 val JourneyObsidianBg = Color(0xFF09090B)
@@ -154,6 +162,12 @@ fun JourneyScreen(
     onOpenFullPlayer: () -> Unit,
     onOpenQueue: () -> Unit,
     onOpenMemories: () -> Unit,
+    offlineJourneys: List<OfflineJourney> = emptyList(),
+    offlineSaveProgress: OfflineJourneySaveUiState? = null,
+    onSaveRouteOffline: () -> Unit = {},
+    onSavePreviewOffline: () -> Unit = {},
+    onOpenOfflineJourney: (OfflineJourney) -> Unit = {},
+    onDeleteOfflineJourney: (Long) -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
@@ -633,11 +647,13 @@ fun JourneyScreen(
                 RoutePreviewPanel(
                     destination = dest,
                     uiState = uiState,
+                    offlineSaveProgress = offlineSaveProgress,
                     onTogglePin = { onTogglePin(dest) },
                     onSelectRoute = onSelectRoute,
                     onRetryRoute = onRetryRoute,
                     onClear = onClearDestination,
                     onPreviewSoundtrack = onOpenSoundtrackPreview,
+                    onSaveOffline = onSaveRouteOffline,
                     onStartWithCurrentQueue = {
                         onStartJourney(null, SoundtrackMode.CURRENT_QUEUE)
                     },
@@ -647,9 +663,12 @@ fun JourneyScreen(
                     pinned = pinnedDestinations,
                     recent = recentDestinations,
                     recentJourneys = recentJourneys,
+                    offlineJourneys = offlineJourneys,
                     statusNotice = uiState.statusNotice,
                     onSelectDestination = onSelectDestination,
                     onOpenMemories = onOpenMemories,
+                    onOpenOfflineJourney = onOpenOfflineJourney,
+                    onDeleteOfflineJourney = onDeleteOfflineJourney,
                 )
             }
         }
@@ -667,8 +686,10 @@ fun JourneyScreen(
                 isLoading = uiState.isLoadingSoundtrack,
                 preview = uiState.soundtrackPreview,
                 destinationName = uiState.selectedDestination?.name ?: "Destination",
+                offlineSaveProgress = offlineSaveProgress,
                 onShuffle = onShuffleSoundtrack,
                 onRemoveTrack = onRemoveCandidate,
+                onSaveOffline = onSavePreviewOffline,
                 onStartWithMix = {
                     val tracks = uiState.soundtrackPreview?.candidates?.map { it.track }.orEmpty()
                     onStartJourney(tracks, uiState.soundtrackMode)
@@ -748,11 +769,13 @@ fun JourneyScreen(
 private fun RoutePreviewPanel(
     destination: DestinationPlace,
     uiState: JourneyExploreUiState,
+    offlineSaveProgress: OfflineJourneySaveUiState?,
     onTogglePin: () -> Unit,
     onSelectRoute: (Int) -> Unit,
     onRetryRoute: () -> Unit,
     onClear: () -> Unit,
     onPreviewSoundtrack: () -> Unit,
+    onSaveOffline: () -> Unit,
     onStartWithCurrentQueue: () -> Unit,
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -853,9 +876,28 @@ private fun RoutePreviewPanel(
                     }
                 }
 
+                if (offlineSaveProgress != null) {
+                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Text(
+                            text = offlineSaveProgress.statusText,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = AurenTextSecondary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        LinearProgressIndicator(
+                            progress = { offlineSaveProgress.progressFraction },
+                            color = JourneyCrimson,
+                            trackColor = Color.White.copy(alpha = 0.12f),
+                            modifier = Modifier.fillMaxWidth().height(3.dp).clip(CircleShape),
+                        )
+                    }
+                }
+
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Button(
                         onClick = onPreviewSoundtrack,
@@ -867,8 +909,26 @@ private fun RoutePreviewPanel(
                             .testTag("journey_preview_soundtrack_btn"),
                     ) {
                         Icon(Icons.Filled.MusicNote, null, modifier = Modifier.size(18.dp))
-                        Spacer(Modifier.width(8.dp))
-                        Text("Preview Soundtrack", fontWeight = FontWeight.SemiBold, maxLines = 1)
+                        Spacer(Modifier.width(6.dp))
+                        Text("Soundtrack", fontWeight = FontWeight.SemiBold, maxLines = 1)
+                    }
+                    OutlinedButton(
+                        onClick = onSaveOffline,
+                        enabled = offlineSaveProgress == null,
+                        shape = RoundedCornerShape(16.dp),
+                        modifier = Modifier
+                            .heightIn(min = 50.dp)
+                            .testTag("journey_save_offline_btn"),
+                    ) {
+                        if (offlineSaveProgress != null) {
+                            CircularProgressIndicator(
+                                strokeWidth = 2.dp,
+                                color = JourneyCrimson,
+                                modifier = Modifier.size(16.dp),
+                            )
+                        } else {
+                            Icon(Icons.Filled.Download, contentDescription = "Save journey offline", tint = AurenTextPrimary, modifier = Modifier.size(18.dp))
+                        }
                     }
                     OutlinedButton(
                         onClick = onStartWithCurrentQueue,
@@ -892,10 +952,15 @@ private fun ExploreDestinationsPanel(
     pinned: List<DestinationPlace>,
     recent: List<DestinationPlace>,
     recentJourneys: List<JourneyRecord>,
+    offlineJourneys: List<OfflineJourney>,
     statusNotice: String?,
     onSelectDestination: (DestinationPlace) -> Unit,
     onOpenMemories: () -> Unit,
+    onOpenOfflineJourney: (OfflineJourney) -> Unit,
+    onDeleteOfflineJourney: (Long) -> Unit,
 ) {
+    var pendingDeleteId by remember { mutableStateOf<Long?>(null) }
+
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -950,6 +1015,75 @@ private fun ExploreDestinationsPanel(
             }
         }
 
+        if (offlineJourneys.isNotEmpty()) {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(
+                    text = "Offline Journeys",
+                    style = MaterialTheme.typography.labelLarge,
+                    color = AurenTextSecondary,
+                )
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    items(offlineJourneys, key = { "off_${it.id}" }) { off ->
+                        val statusColor = when (off.status) {
+                            OfflineJourneyStatus.READY -> Color(0xFF78B899)
+                            OfflineJourneyStatus.SAVING -> JourneyCrimson
+                            OfflineJourneyStatus.PARTIAL -> Color(0xFFD9A664)
+                            OfflineJourneyStatus.FAILED -> Color(0xFFE06C75)
+                        }
+                        Row(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(16.dp))
+                                .background(JourneySurface)
+                                .border(0.75.dp, statusColor.copy(alpha = 0.35f), RoundedCornerShape(16.dp))
+                                .clickable { onOpenOfflineJourney(off) }
+                                .padding(start = 12.dp, top = 8.dp, bottom = 8.dp, end = 2.dp)
+                                .testTag("offline_journey_card_${off.id}"),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Icon(
+                                imageVector = Icons.Filled.DownloadDone,
+                                contentDescription = null,
+                                tint = statusColor,
+                                modifier = Modifier.size(18.dp),
+                            )
+                            Spacer(Modifier.width(8.dp))
+                            Column {
+                                Text(
+                                    text = off.destinationName,
+                                    style = MaterialTheme.typography.labelLarge,
+                                    color = AurenTextPrimary,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                                Text(
+                                    text = buildString {
+                                        append(off.status.name.lowercase().replaceFirstChar { it.uppercase() })
+                                        append(" · ${off.savedTiles}/${off.expectedTiles} tiles")
+                                        if (off.trackKeys.isNotEmpty()) append(" · ${off.trackKeys.size} songs")
+                                        if (off.tileBytes > 0L) append(" · ${SettingsStorageStats.formatBytes(off.tileBytes)}")
+                                    },
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = AurenTextSecondary,
+                                    maxLines = 1,
+                                )
+                            }
+                            IconButton(
+                                onClick = { pendingDeleteId = off.id },
+                                modifier = Modifier.testTag("offline_journey_delete_${off.id}"),
+                            ) {
+                                Icon(
+                                    Icons.Filled.DeleteOutline,
+                                    contentDescription = "Delete offline journey",
+                                    tint = AurenTextMuted,
+                                    modifier = Modifier.size(18.dp),
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
         if (recentJourneys.isNotEmpty()) {
             Row(
                 modifier = Modifier
@@ -981,6 +1115,38 @@ private fun ExploreDestinationsPanel(
             }
         }
     }
+
+    pendingDeleteId?.let { id ->
+        AlertDialog(
+            onDismissRequest = { pendingDeleteId = null },
+            containerColor = JourneySurface,
+            shape = RoundedCornerShape(24.dp),
+            title = { Text("Remove offline journey?", style = AurenEditorialType.serifSection, color = AurenTextPrimary) },
+            text = {
+                Text(
+                    "Removes this saved offline route entry. Downloaded songs remain in your Library Downloads.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = AurenTextSecondary,
+                )
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        pendingDeleteId = null
+                        onDeleteOfflineJourney(id)
+                    },
+                    shape = CircleShape,
+                    colors = ButtonDefaults.buttonColors(containerColor = JourneyCrimson, contentColor = AurenTextPrimary),
+                    modifier = Modifier.heightIn(min = 48.dp),
+                ) { Text("Remove") }
+            },
+            dismissButton = {
+                TextButton(onClick = { pendingDeleteId = null }, modifier = Modifier.heightIn(min = 48.dp)) {
+                    Text("Cancel", color = AurenTextSecondary)
+                }
+            },
+        )
+    }
 }
 
 @Composable
@@ -988,8 +1154,10 @@ private fun SoundtrackPreviewSheetContent(
     isLoading: Boolean,
     preview: SoundtrackPreview?,
     destinationName: String,
+    offlineSaveProgress: OfflineJourneySaveUiState?,
     onShuffle: () -> Unit,
     onRemoveTrack: (String) -> Unit,
+    onSaveOffline: () -> Unit,
     onStartWithMix: () -> Unit,
     onKeepCurrentQueue: () -> Unit,
 ) {
@@ -1111,10 +1279,39 @@ private fun SoundtrackPreviewSheetContent(
             }
         }
 
+        if (offlineSaveProgress != null) {
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text(
+                    text = offlineSaveProgress.statusText,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = AurenTextSecondary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                LinearProgressIndicator(
+                    progress = { offlineSaveProgress.progressFraction },
+                    color = JourneyCrimson,
+                    trackColor = Color.White.copy(alpha = 0.12f),
+                    modifier = Modifier.fillMaxWidth().height(3.dp).clip(CircleShape),
+                )
+            }
+        }
+
         Row(
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically,
         ) {
+            OutlinedButton(
+                onClick = onSaveOffline,
+                enabled = offlineSaveProgress == null && preview != null,
+                shape = RoundedCornerShape(16.dp),
+                modifier = Modifier
+                    .heightIn(min = 50.dp)
+                    .testTag("journey_preview_save_offline_btn"),
+            ) {
+                Icon(Icons.Filled.Download, contentDescription = "Save route and soundtrack offline", tint = AurenTextPrimary, modifier = Modifier.size(18.dp))
+            }
             OutlinedButton(
                 onClick = onKeepCurrentQueue,
                 shape = RoundedCornerShape(16.dp),

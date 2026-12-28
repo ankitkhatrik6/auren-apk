@@ -44,8 +44,11 @@ import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Shuffle
 import androidx.compose.material.icons.filled.ViewList
+import androidx.compose.material.icons.filled.WifiOff
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
@@ -134,6 +137,7 @@ fun LibraryScreen(
     onRetryDownload: (String) -> Unit,
     onDeleteDownload: (String) -> Unit,
     onPlayDownload: (DownloadItem) -> Unit,
+    onRetryWaitingDownloads: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val extras = LocalAurenColors.current
@@ -298,21 +302,34 @@ fun LibraryScreen(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .padding(horizontal = 20.dp),
-                            shape = RoundedCornerShape(18.dp),
-                            tintAlpha = 0.08f,
-                            baseAlpha = 0.78f,
-                            enableBlur = false,
+                            shape = RoundedCornerShape(22.dp),
+                            style = GlassEffectStyle.CLEAR,
+                            tintColor = Color.White,
+                            tintAlpha = 0.04f,
+                            baseAlpha = 0.18f,
+                            elevated = false,
+                            borderAlpha = 0.12f,
+                            darkScrimAlpha = 0f,
+                            enableBlur = true,
                         ) {
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .padding(horizontal = 16.dp, vertical = 12.dp),
+                                    .padding(horizontal = 16.dp, vertical = 14.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.SpaceBetween,
                             ) {
                                 Column {
-                                    Text("${filteredLocal.size} local tracks", style = MaterialTheme.typography.titleSmall, color = AurenTextPrimary)
-                                    Text("Sorted by ${sortOrder.label}", style = MaterialTheme.typography.bodySmall, color = AurenTextSecondary)
+                                    Text(
+                                        "${filteredLocal.size} local tracks",
+                                        style = MaterialTheme.typography.titleSmall.copy(shadow = AurenGlassTextShadow),
+                                        color = Color.White,
+                                    )
+                                    Text(
+                                        "Sorted by ${sortOrder.label}",
+                                        style = MaterialTheme.typography.bodySmall.copy(shadow = AurenGlassTextShadow),
+                                        color = Color.White.copy(alpha = 0.80f),
+                                    )
                                 }
                                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                     if (filteredLocal.isNotEmpty()) {
@@ -331,8 +348,8 @@ fun LibraryScreen(
                                                 verticalAlignment = Alignment.CenterVertically,
                                                 horizontalArrangement = Arrangement.spacedBy(6.dp),
                                             ) {
-                                                Icon(Icons.Filled.Shuffle, null, tint = AurenTextPrimary, modifier = Modifier.size(16.dp))
-                                                Text("Shuffle", style = MaterialTheme.typography.labelLarge, color = AurenTextPrimary)
+                                                ShadowedGlassIcon(Icons.Filled.Shuffle, null, tint = Color.White, modifier = Modifier.size(16.dp))
+                                                Text("Shuffle", style = MaterialTheme.typography.labelLarge.copy(shadow = AurenGlassTextShadow), color = Color.White)
                                             }
                                         }
                                     }
@@ -343,7 +360,7 @@ fun LibraryScreen(
                                             .testTag("local_scan_button"),
                                     ) {
                                         Box(Modifier.padding(horizontal = 14.dp), contentAlignment = Alignment.Center) {
-                                            Text("Scan", style = MaterialTheme.typography.labelLarge, color = AurenTextPrimary)
+                                            Text("Scan", style = MaterialTheme.typography.labelLarge.copy(shadow = AurenGlassTextShadow), color = Color.White)
                                         }
                                     }
                                 }
@@ -484,10 +501,62 @@ fun LibraryScreen(
                             EmptyStatePanel(
                                 icon = Icons.Filled.DownloadDone,
                                 title = "No downloads yet",
-                                subtitle = "Authorized offline downloads will show progress and storage status here.",
+                                subtitle = "Download any song, album, or playlist for offline listening with cover art and synced lyrics.",
                             )
                         }
                     } else {
+                        val completedCount = downloads.count { it.state == DownloadState.COMPLETED }
+                        val waitingCount = downloads.count { it.state == DownloadState.WAITING_WIFI }
+                        val totalBytes = downloads.filter { it.state == DownloadState.COMPLETED }.sumOf { it.totalBytes.coerceAtLeast(it.bytesDownloaded) }
+                        item(key = "dl_summary") {
+                            LiquidGlassSurface(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 20.dp),
+                                shape = RoundedCornerShape(18.dp),
+                                style = GlassEffectStyle.CLEAR,
+                                tintColor = Color.White,
+                                tintAlpha = 0.04f,
+                                baseAlpha = 0.18f,
+                                elevated = false,
+                                borderAlpha = 0.12f,
+                                darkScrimAlpha = 0f,
+                                enableBlur = true,
+                            ) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 16.dp, vertical = 10.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                ) {
+                                    Text(
+                                        text = buildString {
+                                            append("$completedCount saved offline")
+                                            if (totalBytes > 0L) {
+                                                append(" · ")
+                                                append(com.auren.music.ui.viewmodel.SettingsStorageStats.formatBytes(totalBytes))
+                                            }
+                                            if (waitingCount > 0) append(" · $waitingCount waiting")
+                                        },
+                                        style = MaterialTheme.typography.bodySmall.copy(shadow = AurenGlassTextShadow),
+                                        color = Color.White.copy(alpha = 0.90f),
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.weight(1f),
+                                    )
+                                    if (waitingCount > 0) {
+                                        TextButton(
+                                            onClick = onRetryWaitingDownloads,
+                                            colors = ButtonDefaults.textButtonColors(contentColor = Color.White),
+                                            modifier = Modifier.testTag("downloads_retry_waiting_button"),
+                                        ) {
+                                            Text("Retry waiting", style = MaterialTheme.typography.labelLarge.copy(shadow = AurenGlassTextShadow))
+                                        }
+                                    }
+                                }
+                            }
+                        }
                         items(downloads, key = { "dl_${it.trackCompositeKey}" }) { dl ->
                             DownloadRow(
                                 item = dl,
@@ -759,23 +828,65 @@ private fun DownloadRow(
             .fillMaxWidth()
             .padding(horizontal = 20.dp)
             .clickable(enabled = item.state == DownloadState.COMPLETED, onClick = onPlay),
-        shape = RoundedCornerShape(16.dp),
-        tintAlpha = 0.06f,
-        baseAlpha = 0.78f,
-        enableBlur = false,
+        shape = RoundedCornerShape(20.dp),
+        style = GlassEffectStyle.CLEAR,
+        isInteractive = item.state == DownloadState.COMPLETED,
+        tintColor = Color.White,
+        tintAlpha = 0.04f,
+        baseAlpha = 0.18f,
+        elevated = false,
+        borderAlpha = 0.12f,
+        darkScrimAlpha = 0f,
+        enableBlur = true,
     ) {
         Column(modifier = Modifier.padding(12.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                AurenArtwork(item.artworkUrl, item.title, cornerRadius = 10.dp, modifier = Modifier.size(46.dp))
+                AurenArtwork(item.artworkUrl, item.title, cornerRadius = 12.dp, modifier = Modifier.size(48.dp))
                 Spacer(Modifier.width(12.dp))
                 Column(Modifier.weight(1f)) {
-                    Text(item.title, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     Text(
-                        item.errorMessage ?: "${item.artist} • ${item.state.name.lowercase().replaceFirstChar { it.uppercase() }}",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = if (item.state == DownloadState.FAILED) extras.warning else AurenTextSecondary,
+                        item.title,
+                        style = MaterialTheme.typography.titleSmall.copy(shadow = AurenGlassTextShadow),
+                        color = Color.White,
                         maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
                     )
+                    val statusText = when (item.state) {
+                        DownloadState.WAITING_WIFI -> item.errorMessage ?: "Waiting for Wi-Fi"
+                        DownloadState.QUEUED -> "Queued"
+                        DownloadState.COMPLETED -> buildString {
+                            append(item.artist)
+                            if (item.totalBytes > 0L) {
+                                append(" • ")
+                                append(com.auren.music.ui.viewmodel.SettingsStorageStats.formatBytes(item.totalBytes))
+                            }
+                        }
+                        else -> item.errorMessage ?: "${item.artist} • ${item.state.name.lowercase().replaceFirstChar { it.uppercase() }}"
+                    }
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text(
+                            statusText,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = when (item.state) {
+                                DownloadState.FAILED, DownloadState.WAITING_WIFI -> extras.warning
+                                else -> AurenTextSecondary
+                            },
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f, fill = false),
+                        )
+                        if (item.hasLyrics && item.state == DownloadState.COMPLETED) {
+                            Text(
+                                text = "Lyrics",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = extras.adaptive.vibrant,
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(6.dp))
+                                    .background(extras.adaptive.vibrant.copy(alpha = 0.16f))
+                                    .padding(horizontal = 5.dp, vertical = 1.dp),
+                            )
+                        }
+                    }
                 }
                 when (item.state) {
                     DownloadState.DOWNLOADING -> IconButton(onClick = onPause) {
@@ -784,10 +895,19 @@ private fun DownloadRow(
                     DownloadState.PAUSED -> IconButton(onClick = onResume) {
                         Icon(Icons.Filled.PlayArrow, "Resume download", tint = AurenTextPrimary)
                     }
+                    DownloadState.WAITING_WIFI -> IconButton(onClick = onRetry) {
+                        Icon(Icons.Filled.WifiOff, "Waiting for Wi-Fi — tap to retry", tint = extras.warning)
+                    }
                     DownloadState.FAILED, DownloadState.CANCELLED -> IconButton(onClick = onRetry) {
                         Icon(Icons.Filled.Refresh, "Retry download", tint = extras.adaptive.vibrant)
                     }
-                    else -> Unit
+                    DownloadState.COMPLETED -> Icon(
+                        imageVector = Icons.Filled.DownloadDone,
+                        contentDescription = "Saved offline",
+                        tint = extras.adaptive.vibrant,
+                        modifier = Modifier.padding(horizontal = 8.dp).size(18.dp),
+                    )
+                    DownloadState.QUEUED -> Unit
                 }
                 IconButton(onClick = onDelete) {
                     Icon(Icons.Filled.DeleteOutline, "Remove download", tint = AurenTextMuted)

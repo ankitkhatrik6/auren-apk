@@ -113,3 +113,36 @@ data class SavedDestinationEntity(
     val lastUsedAtEpochMs: Long,
     val createdAtEpochMs: Long,
 )
+
+@Entity(
+    tableName = "offline_journeys",
+    indices = [
+        Index("savedAtEpochMs"),
+    ],
+)
+data class OfflineJourneyEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0L,
+    val linkedJourneyId: Long? = null,
+    val title: String,
+    val originName: String,
+    val originLat: Double,
+    val originLon: Double,
+    val destinationName: String,
+    val destinationAddress: String,
+    val destinationLat: Double,
+    val destinationLon: Double,
+    val routeLabel: String,
+    val plannedPolyline: String,
+    val plannedDistanceMeters: Double,
+    val plannedDurationSeconds: Double,
+    val trackKeysJson: String,
+    val trackCount: Int,
+    val minZoom: Int,
+    val maxZoom: Int,
+    val expectedTiles: Int,
+    val savedTiles: Int,
+    val tileBytes: Long,
+    val status: String,
+    val errorMessage: String? = null,
+    val savedAtEpochMs: Long,
+)

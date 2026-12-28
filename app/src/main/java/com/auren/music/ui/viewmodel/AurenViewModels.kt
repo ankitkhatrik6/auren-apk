@@ -30,6 +30,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.firstOrNull
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -344,6 +345,10 @@ class LibraryViewModel(private val container: AurenAppContainer) : ViewModel() {
     val downloads: StateFlow<List<DownloadItem>> = container.downloadRepository.observeDownloads()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
+    val downloadsMap: StateFlow<Map<String, DownloadItem>> = downloads
+        .map { list -> list.associateBy { it.trackCompositeKey } }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyMap())
+
     fun selectTab(tab: LibraryTab) { _selectedTab.value = tab }
     fun clearMessage() { _statusMessage.value = null }
 
@@ -464,15 +469,56 @@ class LibraryViewModel(private val container: AurenAppContainer) : ViewModel() {
     fun retryDownload(key: String) = viewModelScope.launch { container.downloadRepository.retry(key) }
     fun deleteDownload(key: String) = viewModelScope.launch { container.downloadRepository.deleteDownloadedFile(key) }
 
+    fun retryWaitingDownloads() = viewModelScope.launch {
+        val count = container.downloadRepository.retryWaitingForWifi()
+        _statusMessage.value = when {
+            count == 0 -> "No downloads waiting for Wi-Fi"
+            count == 1 -> "Resumed 1 waiting download"
+            else -> "Resumed $count waiting downloads"
+        }
+    }
+
     fun downloadTrack(track: Track) {
         viewModelScope.launch {
-            if (track.providerId != com.auren.music.domain.model.ProviderId.LOCAL) {
-                _statusMessage.value = "Offline downloads are available for audio files in your device library."
-                return@launch
-            }
-            container.downloadRepository.saveLocalTrack(track)
-                .onSuccess { _statusMessage.value = "Saved '${track.title}' for offline playback" }
-                .onFailure { _statusMessage.value = "Could not save track: ${it.message}" }
+            container.downloadRepository.enqueueDownload(track)
+                .onSuccess { state ->
+                    _statusMessage.value = when (state) {
+                        com.auren.music.domain.model.DownloadState.COMPLETED -> "'${track.title}' is saved offline"
+                        com.auren.music.domain.model.DownloadState.WAITING_WIFI -> "'${track.title}' waiting for Wi-Fi"
+                        else -> "Downloading '${track.title}' with cover & lyrics"
+                    }
+                }
+                .onFailure { _statusMessage.value = "Could not download track: ${it.message}" }
+        }
+    }
+
+    fun downloadTracks(tracks: List<Track>, label: String) {
+        if (tracks.isEmpty()) return
+        viewModelScope.launch {
+            container.downloadRepository.enqueueBatchDownload(tracks)
+                .onSuccess { res ->
+                    val parts = buildList {
+                        if (res.queuedCount > 0) add("${res.queuedCount} queued")
+                        if (res.waitingWifiCount > 0) add("${res.waitingWifiCount} waiting for Wi-Fi")
+                        if (res.alreadySavedCount > 0) add("${res.alreadySavedCount} already offline")
+                    }
+                    _statusMessage.value = if (parts.isEmpty()) {
+                        "Nothing to download from $label"
+                    } else {
+                        "$label: ${parts.joinToString(" · ")}"
+                    }
+                }
+                .onFailure { err ->
+                    _statusMessage.value = "Could not download $label: ${err.message}"
+                }
+        }
+    }
+
+    fun removeDownloads(tracks: List<Track>) {
+        if (tracks.isEmpty()) return
+        viewModelScope.launch {
+            tracks.forEach { container.downloadRepository.deleteDownloadedFile(it.compositeKey) }
+            _statusMessage.value = "Removed offline downloads"
         }
     }
 }
@@ -656,6 +702,8 @@ data class SettingsStorageStats(
     val imageCacheBytes: Long = 0L,
     val localArtworkBytes: Long = 0L,
     val homeFeedCacheBytes: Long = 0L,
+    val offlineAudioBytes: Long = 0L,
+    val offlineTileBytes: Long = 0L,
     val lyricsCount: Int = 0,
     val palettesCount: Int = 0,
     val historyCount: Int = 0,
@@ -663,6 +711,9 @@ data class SettingsStorageStats(
 ) {
     val totalDiskCacheBytes: Long
         get() = imageCacheBytes + localArtworkBytes + homeFeedCacheBytes
+
+    val totalOfflineBytes: Long
+        get() = offlineAudioBytes + offlineTileBytes
 
     companion object {
         fun formatBytes(bytes: Long): String = when {
@@ -694,6 +745,8 @@ class SettingsViewModel(private val container: AurenAppContainer) : ViewModel() 
         val imageBytes = container.computeDirectoryBytes("image_cache")
         val localArtBytes = container.computeDirectoryBytes("local_artwork")
         val feedBytes = container.homeFeedDiskCache.sizeBytes()
+        val offlineAudioBytes = runCatching { container.downloadRepository.getTotalDownloadedBytes() }.getOrDefault(0L)
+        val offlineTileBytes = runCatching { container.offlineJourneyManager.totalOfflineTileBytes() }.getOrDefault(0L)
         val lyricsCount = runCatching { container.database.lyricsAndPaletteDao().countLyrics() }.getOrDefault(0)
         val palettesCount = runCatching { container.database.lyricsAndPaletteDao().countPalettes() }.getOrDefault(0)
         val historyCount = runCatching { container.database.libraryDao().countHistory() }.getOrDefault(0)
@@ -703,6 +756,8 @@ class SettingsViewModel(private val container: AurenAppContainer) : ViewModel() 
             imageCacheBytes = imageBytes,
             localArtworkBytes = localArtBytes,
             homeFeedCacheBytes = feedBytes,
+            offlineAudioBytes = offlineAudioBytes,
+            offlineTileBytes = offlineTileBytes,
             lyricsCount = lyricsCount,
             palettesCount = palettesCount,
             historyCount = historyCount,

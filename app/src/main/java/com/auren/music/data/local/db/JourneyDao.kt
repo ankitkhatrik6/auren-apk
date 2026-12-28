@@ -114,4 +114,19 @@ interface JourneyDao {
 
     @Query("DELETE FROM saved_destinations WHERE isPinned = 0")
     suspend fun clearRecentDestinations()
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertOfflineJourney(journey: OfflineJourneyEntity): Long
+
+    @Query("SELECT * FROM offline_journeys ORDER BY savedAtEpochMs DESC")
+    fun observeOfflineJourneys(): Flow<List<OfflineJourneyEntity>>
+
+    @Query("SELECT * FROM offline_journeys WHERE id = :id LIMIT 1")
+    suspend fun getOfflineJourneyById(id: Long): OfflineJourneyEntity?
+
+    @Query("DELETE FROM offline_journeys WHERE id = :id")
+    suspend fun deleteOfflineJourney(id: Long)
+
+    @Query("SELECT COALESCE(SUM(tileBytes), 0) FROM offline_journeys")
+    suspend fun totalOfflineTileBytes(): Long
 }

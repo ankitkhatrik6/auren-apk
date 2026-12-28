@@ -13,6 +13,8 @@ import com.auren.music.domain.model.JourneyRecord
 import com.auren.music.domain.model.JourneyRoute
 import com.auren.music.domain.model.JourneyStatus
 import com.auren.music.domain.model.MemoryDateFilter
+import com.auren.music.domain.model.OfflineJourney
+import com.auren.music.domain.model.OfflineJourneyStatus
 import com.auren.music.domain.model.SoundtrackCandidate
 import com.auren.music.domain.model.SoundtrackMode
 import com.auren.music.domain.model.SoundtrackPreview
@@ -36,6 +38,15 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import java.util.Calendar
 import java.util.Locale
+
+data class OfflineJourneySaveUiState(
+    val savedTiles: Int = 0,
+    val totalTiles: Int = 0,
+    val statusText: String = "Preparing offline bundle…",
+) {
+    val progressFraction: Float
+        get() = if (totalTiles <= 0) 0f else (savedTiles.toFloat() / totalTiles.toFloat()).coerceIn(0f, 1f)
+}
 
 data class JourneyExploreUiState(
     val hasLocationPermission: Boolean = false,
@@ -84,6 +95,14 @@ class JourneyViewModel(private val container: AurenAppContainer) : ViewModel() {
         container.journeyStoreRepository.journeyRecords
             .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
+    val offlineJourneys: StateFlow<List<OfflineJourney>> =
+        container.offlineJourneyManager.offlineJourneys
+            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    private val _offlineSaveProgress = MutableStateFlow<OfflineJourneySaveUiState?>(null)
+    val offlineSaveProgress: StateFlow<OfflineJourneySaveUiState?> = _offlineSaveProgress.asStateFlow()
+
+    private var offlineSaveJob: Job? = null
     private val searchQueryFlow = MutableStateFlow("")
     private var searchJob: Job? = null
     private var routeJob: Job? = null
@@ -470,6 +489,91 @@ class JourneyViewModel(private val container: AurenAppContainer) : ViewModel() {
         JourneyTrackingBus.reset()
     }
 
+    fun saveSelectedRouteOffline() {
+        val cur = _uiState.value
+        val dest = cur.selectedDestination ?: return
+        val route = cur.selectedRoute ?: return
+        val previewTracks = cur.soundtrackPreview?.candidates?.map { it.track }.orEmpty()
+        val queueTracks = container.playerController.state.value.queue.map { it.track }
+        val tracks = (previewTracks.ifEmpty { queueTracks }).distinctBy { it.compositeKey }
+        launchOfflineSave(dest, route, tracks)
+    }
+
+    fun savePreviewOffline() {
+        val cur = _uiState.value
+        val dest = cur.selectedDestination ?: return
+        val route = cur.selectedRoute ?: return
+        val tracks = cur.soundtrackPreview?.candidates?.map { it.track }.orEmpty()
+        launchOfflineSave(dest, route, tracks)
+    }
+
+    private fun launchOfflineSave(
+        dest: DestinationPlace,
+        route: JourneyRoute,
+        soundtrackTracks: List<Track>,
+    ) {
+        if (offlineSaveJob?.isActive == true) {
+            _uiState.update { it.copy(statusNotice = "Already saving an offline journey…") }
+            return
+        }
+        val originLat = _uiState.value.currentLocation?.lat ?: route.points.firstOrNull()?.lat ?: dest.lat
+        val originLon = _uiState.value.currentLocation?.lon ?: route.points.firstOrNull()?.lon ?: dest.lon
+        _offlineSaveProgress.value = OfflineJourneySaveUiState(0, 0, "Preparing offline bundle…")
+        offlineSaveJob = viewModelScope.launch {
+            container.offlineJourneyManager.saveJourneyOffline(
+                originName = "Current location",
+                originLat = originLat,
+                originLon = originLon,
+                destination = dest,
+                route = route,
+                soundtrackTracks = soundtrackTracks,
+                onProgress = { saved, total, text ->
+                    _offlineSaveProgress.value = OfflineJourneySaveUiState(saved, total, text)
+                },
+            ).onSuccess { result ->
+                _offlineSaveProgress.value = null
+                _uiState.update { it.copy(statusNotice = result.notice) }
+            }.onFailure { err ->
+                _offlineSaveProgress.value = null
+                _uiState.update { it.copy(statusNotice = "Offline save failed: ${err.message}") }
+            }
+        }
+    }
+
+    fun openOfflineJourney(offline: OfflineJourney) {
+        val route = offline.toRoute()
+        val dest = offline.toDestination()
+        _uiState.update {
+            it.copy(
+                selectedDestination = dest,
+                routes = listOf(route),
+                selectedRouteIndex = 0,
+                routeError = null,
+                searchResults = emptyList(),
+                searchQuery = "",
+                statusNotice = "Loaded offline route to ${offline.destinationName} (${offline.savedTiles} map tiles)",
+            )
+        }
+        viewModelScope.launch {
+            val keys = offline.trackKeys
+            if (keys.isNotEmpty()) {
+                val downloads = container.downloadRepository.getDownloadsForKeys(keys)
+                val completed = downloads.filter { it.localFilePath != null }
+                if (completed.isNotEmpty()) {
+                    val tracks = completed.map { it.toTrack() }
+                    container.playerController.playTrack(tracks.first(), tracks)
+                }
+            }
+        }
+    }
+
+    fun deleteOfflineJourney(id: Long) {
+        viewModelScope.launch {
+            container.offlineJourneyManager.deleteOfflineJourney(id)
+            _uiState.update { it.copy(statusNotice = "Offline journey removed") }
+        }
+    }
+
     fun clearNotice() {
         _uiState.update { it.copy(statusNotice = null) }
     }
@@ -484,6 +588,9 @@ class MemoriesViewModel(private val container: AurenAppContainer) : ViewModel() 
 
     private val _statusMessage = MutableStateFlow<String?>(null)
     val statusMessage: StateFlow<String?> = _statusMessage.asStateFlow()
+
+    private val _offlineSaveProgress = MutableStateFlow<OfflineJourneySaveUiState?>(null)
+    val offlineSaveProgress: StateFlow<OfflineJourneySaveUiState?> = _offlineSaveProgress.asStateFlow()
 
     val filteredJourneys: StateFlow<List<JourneyRecord>> = combine(
         container.journeyStoreRepository.journeyRecords,
@@ -531,6 +638,28 @@ class MemoriesViewModel(private val container: AurenAppContainer) : ViewModel() 
         val tracks = detail.tracks.map { it.toFallbackTrack() }.distinctBy { it.compositeKey }
         val start = tracks.firstOrNull { it.compositeKey == startKey } ?: return
         container.playerController.playTrack(start, tracks)
+    }
+
+    fun savePastJourneyOffline(detail: JourneyDetail) {
+        if (_offlineSaveProgress.value != null) {
+            _statusMessage.value = "Already saving an offline journey…"
+            return
+        }
+        _offlineSaveProgress.value = OfflineJourneySaveUiState(0, 0, "Preparing offline bundle…")
+        viewModelScope.launch {
+            container.offlineJourneyManager.savePastJourneyOffline(
+                detail = detail,
+                onProgress = { saved, total, text ->
+                    _offlineSaveProgress.value = OfflineJourneySaveUiState(saved, total, text)
+                },
+            ).onSuccess { result ->
+                _offlineSaveProgress.value = null
+                _statusMessage.value = result.notice
+            }.onFailure { err ->
+                _offlineSaveProgress.value = null
+                _statusMessage.value = "Offline save failed: ${err.message}"
+            }
+        }
     }
 
     fun clearMessage() {

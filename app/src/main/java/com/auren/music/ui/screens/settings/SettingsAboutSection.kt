@@ -53,6 +53,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.auren.music.BuildConfig
 import com.auren.music.ui.components.AurenDefaultCoverArt
+import com.auren.music.ui.components.AurenGlassTextShadow
+import com.auren.music.ui.components.GlassEffectStyle
+import com.auren.music.ui.components.LiquidGlassSurface
 import com.auren.music.ui.theme.AurenEditorialType
 import com.auren.music.ui.theme.AurenTextMuted
 import com.auren.music.ui.theme.AurenTextPrimary
@@ -139,71 +142,57 @@ fun AboutSettingsContent(
         mutableStateOf(initialExpandChangelog)
     }
 
-    // Branded identity hero card
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(24.dp))
-            .background(
-                Brush.verticalGradient(
-                    listOf(Color(0xFF18181E), Color(0xFF0E0E12)),
-                ),
-            )
-            .border(0.8.dp, accent.copy(alpha = 0.22f), RoundedCornerShape(24.dp))
-            .padding(22.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
+    // Branded identity hero card (clean clear Liquid Glass — no package ID or raw diagnostics)
+    LiquidGlassSurface(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(24.dp),
+        style = GlassEffectStyle.CLEAR,
+        tintColor = Color.White,
+        tintAlpha = 0.04f,
+        baseAlpha = 0.18f,
+        elevated = false,
+        borderAlpha = 0.12f,
+        darkScrimAlpha = 0f,
+        enableBlur = true,
     ) {
-        AurenDefaultCoverArt(
+        Column(
             modifier = Modifier
-                .size(72.dp)
-                .clip(RoundedCornerShape(20.dp))
-                .border(0.8.dp, Color.White.copy(alpha = 0.14f), RoundedCornerShape(20.dp)),
-        )
-        Spacer(Modifier.height(14.dp))
-        Text(
-            text = "AUREN",
-            style = AurenEditorialType.wordmark,
-            color = AurenTextPrimary,
-        )
-        Spacer(Modifier.height(4.dp))
-        Text(
-            text = "Pure sound. Zero noise.",
-            style = MaterialTheme.typography.bodySmall,
-            color = AurenTextSecondary,
-        )
-        Spacer(Modifier.height(12.dp))
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                .fillMaxWidth()
+                .padding(22.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            AurenDefaultCoverArt(
+                modifier = Modifier
+                    .size(72.dp)
+                    .clip(RoundedCornerShape(20.dp))
+                    .border(0.8.dp, Color.White.copy(alpha = 0.18f), RoundedCornerShape(20.dp)),
+            )
+            Spacer(Modifier.height(14.dp))
+            Text(
+                text = "AUREN",
+                style = AurenEditorialType.wordmark.copy(shadow = AurenGlassTextShadow),
+                color = Color.White,
+            )
+            Spacer(Modifier.height(4.dp))
+            Text(
+                text = "Pure sound. Zero noise.",
+                style = MaterialTheme.typography.bodySmall.copy(shadow = AurenGlassTextShadow),
+                color = Color.White.copy(alpha = 0.82f),
+            )
+            Spacer(Modifier.height(12.dp))
             Box(
                 modifier = Modifier
                     .clip(RoundedCornerShape(8.dp))
-                    .background(accent.copy(alpha = 0.15f))
-                    .padding(horizontal = 10.dp, vertical = 4.dp),
+                    .background(accent.copy(alpha = 0.18f))
+                    .padding(horizontal = 12.dp, vertical = 5.dp),
             ) {
                 Text(
                     text = "v${BuildConfig.VERSION_NAME}",
-                    style = AurenEditorialType.tabularMeta.copy(fontWeight = FontWeight.SemiBold),
-                    color = accent,
-                )
-            }
-            Box(
-                modifier = Modifier
-                    .clip(RoundedCornerShape(8.dp))
-                    .background(Color.White.copy(alpha = 0.07f))
-                    .padding(horizontal = 10.dp, vertical = 4.dp),
-            ) {
-                Text(
-                    text = BuildConfig.APPLICATION_ID,
-                    style = AurenEditorialType.tabularMeta,
-                    color = AurenTextSecondary,
+                    style = AurenEditorialType.tabularMeta.copy(fontWeight = FontWeight.SemiBold, shadow = AurenGlassTextShadow),
+                    color = Color.White,
                 )
             }
         }
-        Spacer(Modifier.height(12.dp))
-        Text(
-            text = innerTubeDiagnostic.ifBlank { "Local-first music player • Media3 ExoPlayer" },
-            style = MaterialTheme.typography.bodySmall,
-            color = AurenTextMuted,
-        )
     }
 
     Spacer(Modifier.height(18.dp))
@@ -277,8 +266,8 @@ fun AboutSettingsContent(
                         modifier = Modifier
                             .fillMaxWidth()
                             .clip(RoundedCornerShape(14.dp))
-                            .background(Color(0xFF0E0E12))
-                            .border(0.7.dp, Color.White.copy(alpha = 0.06f), RoundedCornerShape(14.dp))
+                            .background(Color.White.copy(alpha = 0.05f))
+                            .border(0.7.dp, Color.White.copy(alpha = 0.10f), RoundedCornerShape(14.dp))
                             .padding(14.dp),
                         verticalArrangement = Arrangement.spacedBy(8.dp),
                     ) {

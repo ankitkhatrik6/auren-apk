@@ -22,14 +22,17 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.DeleteOutline
+import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Map
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
@@ -65,6 +68,7 @@ import com.auren.music.ui.theme.AurenEditorialType
 import com.auren.music.ui.theme.AurenTextMuted
 import com.auren.music.ui.theme.AurenTextPrimary
 import com.auren.music.ui.theme.AurenTextSecondary
+import com.auren.music.ui.viewmodel.OfflineJourneySaveUiState
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -81,6 +85,8 @@ fun JourneyMemoriesList(
     onReplayAll: (JourneyDetail) -> Unit,
     onReplayTrack: (JourneyDetail, String) -> Unit,
     onDeleteJourney: (Long) -> Unit,
+    offlineSaveProgress: OfflineJourneySaveUiState? = null,
+    onSaveOffline: (JourneyDetail) -> Unit = {},
 ) {
     var pendingDeleteId by remember { mutableStateOf<Long?>(null) }
 
@@ -203,8 +209,10 @@ fun JourneyMemoriesList(
         ) {
             JourneyMemoryDetailSheet(
                 detail = selectedDetail,
+                offlineSaveProgress = offlineSaveProgress,
                 onReplayAll = { onReplayAll(selectedDetail) },
                 onReplayTrack = { key -> onReplayTrack(selectedDetail, key) },
+                onSaveOffline = { onSaveOffline(selectedDetail) },
                 onDelete = {
                     pendingDeleteId = selectedDetail.record.id
                 },
@@ -250,8 +258,10 @@ fun JourneyMemoriesList(
 @Composable
 private fun JourneyMemoryDetailSheet(
     detail: JourneyDetail,
+    offlineSaveProgress: OfflineJourneySaveUiState?,
     onReplayAll: () -> Unit,
     onReplayTrack: (String) -> Unit,
+    onSaveOffline: () -> Unit,
     onDelete: () -> Unit,
 ) {
     val rec = detail.record
@@ -288,8 +298,43 @@ private fun JourneyMemoryDetailSheet(
                     color = AurenTextSecondary,
                 )
             }
+            IconButton(
+                onClick = onSaveOffline,
+                enabled = offlineSaveProgress == null,
+                modifier = Modifier.testTag("memory_save_offline_button"),
+            ) {
+                if (offlineSaveProgress != null) {
+                    CircularProgressIndicator(
+                        color = JourneyCrimson,
+                        strokeWidth = 2.dp,
+                        modifier = Modifier.size(20.dp),
+                    )
+                } else {
+                    Icon(
+                        Icons.Filled.Download,
+                        contentDescription = "Save journey offline",
+                        tint = AurenTextPrimary,
+                    )
+                }
+            }
             IconButton(onClick = onDelete) {
                 Icon(Icons.Filled.DeleteOutline, contentDescription = stringResource(R.string.cd_delete_journey), tint = AurenTextSecondary)
+            }
+        }
+
+        if (offlineSaveProgress != null) {
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text(
+                    text = offlineSaveProgress.statusText,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = AurenTextSecondary,
+                )
+                LinearProgressIndicator(
+                    progress = { offlineSaveProgress.progressFraction },
+                    color = JourneyCrimson,
+                    trackColor = Color.White.copy(alpha = 0.12f),
+                    modifier = Modifier.fillMaxWidth().height(3.dp).clip(CircleShape),
+                )
             }
         }
 

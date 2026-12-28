@@ -27,8 +27,9 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         JourneyTrackEntity::class,
         JourneyLocationEntity::class,
         SavedDestinationEntity::class,
+        OfflineJourneyEntity::class,
     ],
-    version = 2,
+    version = 3,
     exportSchema = false,
 )
 abstract class AurenDatabase : RoomDatabase() {
@@ -142,6 +143,50 @@ abstract class AurenDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_2_3: Migration = object : Migration(2, 3) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE `downloads` ADD COLUMN `providerId` TEXT NOT NULL DEFAULT 'local'")
+                db.execSQL("ALTER TABLE `downloads` ADD COLUMN `externalId` TEXT NOT NULL DEFAULT ''")
+                db.execSQL("ALTER TABLE `downloads` ADD COLUMN `album` TEXT")
+                db.execSQL("ALTER TABLE `downloads` ADD COLUMN `durationMs` INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE `downloads` ADD COLUMN `mimeType` TEXT")
+                db.execSQL("ALTER TABLE `downloads` ADD COLUMN `hasLyrics` INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE `downloads` ADD COLUMN `remoteArtworkUrl` TEXT")
+
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `offline_journeys` (
+                        `id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                        `linkedJourneyId` INTEGER,
+                        `title` TEXT NOT NULL,
+                        `originName` TEXT NOT NULL,
+                        `originLat` REAL NOT NULL,
+                        `originLon` REAL NOT NULL,
+                        `destinationName` TEXT NOT NULL,
+                        `destinationAddress` TEXT NOT NULL,
+                        `destinationLat` REAL NOT NULL,
+                        `destinationLon` REAL NOT NULL,
+                        `routeLabel` TEXT NOT NULL,
+                        `plannedPolyline` TEXT NOT NULL,
+                        `plannedDistanceMeters` REAL NOT NULL,
+                        `plannedDurationSeconds` REAL NOT NULL,
+                        `trackKeysJson` TEXT NOT NULL,
+                        `trackCount` INTEGER NOT NULL,
+                        `minZoom` INTEGER NOT NULL,
+                        `maxZoom` INTEGER NOT NULL,
+                        `expectedTiles` INTEGER NOT NULL,
+                        `savedTiles` INTEGER NOT NULL,
+                        `tileBytes` INTEGER NOT NULL,
+                        `status` TEXT NOT NULL,
+                        `errorMessage` TEXT,
+                        `savedAtEpochMs` INTEGER NOT NULL
+                    )
+                    """.trimIndent(),
+                )
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_offline_journeys_savedAtEpochMs` ON `offline_journeys` (`savedAtEpochMs`)")
+            }
+        }
+
         fun getInstance(context: Context): AurenDatabase {
             return instance ?: synchronized(this) {
                 instance ?: Room.databaseBuilder(
@@ -149,7 +194,7 @@ abstract class AurenDatabase : RoomDatabase() {
                     AurenDatabase::class.java,
                     "auren_music.db",
                 )
-                    .addMigrations(MIGRATION_1_2)
+                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3)
                     .fallbackToDestructiveMigration(dropAllTables = true)
                     .build()
                     .also { instance = it }

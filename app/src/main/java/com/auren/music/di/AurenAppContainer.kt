@@ -198,7 +198,7 @@ class AurenAppContainer(context: Context) {
         MusicMetadataRepositoryImpl(providerRegistry, database.trackCacheDao())
     }
     val playbackRepository: MusicPlaybackRepository by lazy {
-        MusicPlaybackRepositoryImpl(providerRegistry)
+        MusicPlaybackRepositoryImpl(providerRegistry, database.downloadDao())
     }
     val homeFeedDiskCache: com.auren.music.data.local.HomeFeedDiskCache by lazy {
         com.auren.music.data.local.HomeFeedDiskCache(appContext)
@@ -218,7 +218,14 @@ class AurenAppContainer(context: Context) {
         LibraryActionsRepository(database.libraryDao(), database.trackCacheDao())
     }
     val downloadRepository: DownloadRepository by lazy {
-        AuthorizedDownloadRepository(appContext, database.downloadDao(), httpClient)
+        AuthorizedDownloadRepository(
+            context = appContext,
+            downloadDao = database.downloadDao(),
+            httpClient = httpClient,
+            providerRegistry = providerRegistry,
+            lyricsEngine = lyricsEngine,
+            settingsStore = settingsStore,
+        )
     }
 
     // Lyrics priority: LRCLIB primary, Kugou fallback
@@ -262,5 +269,14 @@ class AurenAppContainer(context: Context) {
     }
     val journeyStoreRepository: com.auren.music.journey.JourneyStoreRepository by lazy {
         com.auren.music.journey.JourneyStoreRepository(database.journeyDao())
+    }
+    val offlineJourneyManager: com.auren.music.journey.OfflineJourneyManager by lazy {
+        com.auren.music.journey.OfflineJourneyManager(
+            context = appContext,
+            journeyDao = database.journeyDao(),
+            downloadRepository = downloadRepository,
+            settingsStore = settingsStore,
+            httpClient = httpClient,
+        )
     }
 }

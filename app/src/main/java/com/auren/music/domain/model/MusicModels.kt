@@ -169,6 +169,7 @@ data class QueueItem(
 
 enum class DownloadState {
     QUEUED,
+    WAITING_WIFI,
     DOWNLOADING,
     PAUSED,
     COMPLETED,
@@ -187,7 +188,71 @@ data class DownloadItem(
     val totalBytes: Long,
     val state: DownloadState,
     val errorMessage: String? = null,
-)
+    val providerId: ProviderId = ProviderId.LOCAL,
+    val externalId: String = "",
+    val album: String? = null,
+    val durationMs: Long = 0L,
+    val mimeType: String? = null,
+    val hasLyrics: Boolean = false,
+    val remoteArtworkUrl: String? = null,
+) {
+    /** Reconstructs a playable [Track] for offline playback from Library, Queue, or Offline Journeys. */
+    fun toTrack(): Track {
+        val resolvedExternalId = externalId.ifBlank { trackCompositeKey.substringAfter(':', trackCompositeKey) }
+        val resolvedProvider = if (externalId.isNotBlank()) providerId else {
+            ProviderId.fromKey(trackCompositeKey.substringBefore(':', providerId.key))
+        }
+        val playableLocalUri = localFilePath?.takeIf { state == DownloadState.COMPLETED && it.isNotBlank() }
+            ?.let { path -> if (path.startsWith("file://") || path.startsWith("content://")) path else "file://$path" }
+        return Track(
+            id = resolvedExternalId,
+            providerId = resolvedProvider,
+            externalId = resolvedExternalId,
+            title = title,
+            artist = artist,
+            album = album,
+            durationMs = durationMs,
+            artworkUrl = artworkUrl ?: remoteArtworkUrl,
+            localUri = playableLocalUri,
+            availability = if (resolvedProvider == ProviderId.LOCAL) TrackAvailability.LOCAL else TrackAvailability.PLAYABLE,
+        )
+    }
+}
+
+/** Aggregate offline download status for albums, playlists, and journey soundtracks. */
+data class BatchDownloadSummary(
+    val totalTracks: Int,
+    val completedTracks: Int,
+    val activeTracks: Int,
+    val waitingWifiTracks: Int,
+    val failedTracks: Int,
+) {
+    val isAllDownloaded: Boolean get() = totalTracks > 0 && completedTracks >= totalTracks
+    val isInProgress: Boolean get() = activeTracks > 0
+    val isWaitingWifi: Boolean get() = activeTracks == 0 && waitingWifiTracks > 0 && !isAllDownloaded
+    val progressFraction: Float
+        get() = if (totalTracks > 0) (completedTracks.toFloat() / totalTracks.toFloat()).coerceIn(0f, 1f) else 0f
+
+    companion object {
+        fun from(tracks: List<Track>, downloads: Map<String, DownloadItem>): BatchDownloadSummary {
+            if (tracks.isEmpty()) return BatchDownloadSummary(0, 0, 0, 0, 0)
+            var completed = 0
+            var active = 0
+            var waitingWifi = 0
+            var failed = 0
+            tracks.forEach { tr ->
+                when (downloads[tr.compositeKey]?.state) {
+                    DownloadState.COMPLETED -> completed++
+                    DownloadState.QUEUED, DownloadState.DOWNLOADING -> active++
+                    DownloadState.WAITING_WIFI -> waitingWifi++
+                    DownloadState.FAILED -> failed++
+                    else -> Unit
+                }
+            }
+            return BatchDownloadSummary(tracks.size, completed, active, waitingWifi, failed)
+        }
+    }
+}
 
 data class ArtworkPaletteColors(
     val dominantArgb: Int,
