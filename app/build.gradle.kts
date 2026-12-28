@@ -11,6 +11,17 @@ val releaseStoreFile = providers.environmentVariable("ANDROID_KEYSTORE_PATH").or
 val releaseStorePassword = providers.environmentVariable("ANDROID_KEYSTORE_PASSWORD").orNull
 val releaseKeyAlias = providers.environmentVariable("ANDROID_KEY_ALIAS").orNull
 val releaseKeyPassword = providers.environmentVariable("ANDROID_KEY_PASSWORD").orNull
+val appVersionName = providers.gradleProperty("aurenVersionName").getOrElse("1.1.0")
+val appVersionCode = providers.gradleProperty("aurenVersionCode").map { it.toInt() }.getOrElse(3)
+val changelogTitle = providers.environmentVariable("AUREN_CHANGELOG_TITLE").orNull.orEmpty()
+val changelogPoints = providers.environmentVariable("AUREN_CHANGELOG_POINTS").orNull.orEmpty()
+
+fun String.toBuildConfigString(): String = "\"" +
+  replace("\\", "\\\\")
+    .replace("\"", "\\\"")
+    .replace("\r", "")
+    .replace("\n", "\\n") +
+  "\""
 
 android {
   namespace = "com.auren.music"
@@ -20,8 +31,11 @@ android {
     applicationId = "com.auren.music"
     minSdk = 24
     targetSdk = 37
-    versionCode = 3
-    versionName = "1.1.0"
+    versionCode = appVersionCode
+    versionName = appVersionName
+
+    buildConfigField("String", "CHANGELOG_TITLE", changelogTitle.toBuildConfigString())
+    buildConfigField("String", "CHANGELOG_POINTS", changelogPoints.toBuildConfigString())
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
   }

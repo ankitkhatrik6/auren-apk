@@ -78,11 +78,10 @@ private data class LicenseLibrary(
     val license: String,
 )
 
-private val AurenChangelog = listOf(
-    ChangelogEntry(
-        version = "v${BuildConfig.VERSION_NAME}",
-        title = "Settings Hub, Studio EQ & Live Previews",
-        highlights = listOf(
+private val AurenChangelog: List<ChangelogEntry>
+    get() {
+        val defaultTitle = "Settings Hub, Studio EQ & Live Previews"
+        val defaultHighlights = listOf(
             "Redesigned Settings as an obsidian glass category hub with live search across all sections",
             "Added real-time Canvas & 5-band EQ preview cards driven by the currently playing track",
             "Added real disk & database cache sizes with confirmation dialogs before cleanup",
@@ -90,9 +89,21 @@ private val AurenChangelog = listOf(
             "Fixed independent 5-band custom equalizer faders with center detent haptics and double-tap reset",
             "Fixed exact resume position restoration and clean playback shutdown on swipe-away",
             "Fixed album, single, and EP artist metadata resolution across discovery and detail screens",
-        ),
-    ),
-)
+        )
+        val releaseHighlights = BuildConfig.CHANGELOG_POINTS
+            .lineSequence()
+            .map { it.trim().removePrefix("-").removePrefix("*").trim() }
+            .filter { it.isNotBlank() }
+            .toList()
+
+        return listOf(
+            ChangelogEntry(
+                version = "v${BuildConfig.VERSION_NAME}",
+                title = BuildConfig.CHANGELOG_TITLE.ifBlank { defaultTitle },
+                highlights = releaseHighlights.ifEmpty { defaultHighlights },
+            ),
+        )
+    }
 
 private val AurenLicenseGroups = listOf(
     LicenseGroup(
