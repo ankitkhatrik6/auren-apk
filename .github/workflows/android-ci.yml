@@ -17,7 +17,7 @@ on:
         required: false
         type: string
       changelog_points:
-        description: "Release changes, one Markdown bullet per line"
+        description: "Release changes, separated by commas or entered one per line"
         required: false
         type: string
 

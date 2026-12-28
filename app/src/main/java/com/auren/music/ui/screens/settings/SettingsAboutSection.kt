@@ -91,7 +91,8 @@ private val AurenChangelog: List<ChangelogEntry>
             "Fixed album, single, and EP artist metadata resolution across discovery and detail screens",
         )
         val releaseHighlights = BuildConfig.CHANGELOG_POINTS
-            .lineSequence()
+            .split(',', '\n')
+            .asSequence()
             .map { it.trim().removePrefix("-").removePrefix("*").trim() }
             .filter { it.isNotBlank() }
             .toList()
