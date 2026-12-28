@@ -85,6 +85,11 @@ class MainActivity : ComponentActivity() {
             AurenRoot(container)
         }
     }
+
+    override fun onStop() {
+        super.onStop()
+        (application as? AurenApplication)?.container?.playerController?.flushPlaybackPosition()
+    }
 }
 
 private sealed interface OverlayRoute {

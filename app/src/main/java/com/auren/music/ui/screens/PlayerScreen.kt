@@ -683,42 +683,29 @@ fun PlayerScreen(
                                 testTag: String,
                                 onClick: () -> Unit,
                             ) {
-                                Row(
+                                val iconTint by animateColorAsState(
+                                    targetValue = if (active) accentColor else Color.White.copy(alpha = 0.84f),
+                                    animationSpec = tween(180),
+                                    label = "player_dock_tint",
+                                )
+                                val bgAlpha by animateFloatAsState(
+                                    targetValue = if (active) 0.16f else 0f,
+                                    animationSpec = tween(180),
+                                    label = "player_dock_bg",
+                                )
+                                IconButton(
+                                    onClick = onClick,
                                     modifier = Modifier
-                                        .minimumInteractiveComponentSize()
-                                        .height(40.dp)
                                         .clip(CircleShape)
-                                        .background(
-                                            if (active) Color.White.copy(alpha = 0.16f) else Color.Transparent,
-                                        )
-                                        .border(
-                                            width = if (active) 0.6.dp else 0.dp,
-                                            color = if (active) Color.White.copy(alpha = 0.28f) else Color.Transparent,
-                                            shape = CircleShape,
-                                        )
-                                        .clickable(onClick = onClick)
-                                        .padding(horizontal = if (active) 14.dp else 13.dp)
+                                        .background(Color.White.copy(alpha = bgAlpha))
                                         .testTag(testTag),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
                                 ) {
                                     ShadowedGlassIcon(
                                         imageVector = icon,
                                         contentDescription = label,
-                                        tint = if (active) accentColor else Color.White.copy(alpha = 0.88f),
-                                        modifier = Modifier.size(19.dp),
+                                        tint = iconTint,
+                                        modifier = Modifier.size(21.dp),
                                     )
-                                    if (active) {
-                                        Text(
-                                            text = label,
-                                            style = MaterialTheme.typography.labelSmall.copy(
-                                                fontWeight = FontWeight.SemiBold,
-                                                shadow = AurenGlassTextShadow,
-                                            ),
-                                            color = Color.White,
-                                            maxLines = 1,
-                                        )
-                                    }
                                 }
                             }
 

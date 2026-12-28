@@ -207,6 +207,9 @@ class AurenPlayerController(
     private val similarLoadedFor = mutableSetOf<String>()
     private var pendingRestorePositionMs: Long? = null
     private var pendingRestoreTrackKey: String? = null
+    private val resumePrefs by lazy {
+        context.getSharedPreferences(RESUME_PREFS_NAME, Context.MODE_PRIVATE)
+    }
 
     private val _state = MutableStateFlow(PlayerUiState())
     val state: StateFlow<PlayerUiState> = _state.asStateFlow()
@@ -289,9 +292,13 @@ class AurenPlayerController(
                     val restoreMs = pendingRestorePositionMs
                     val restoreKey = pendingRestoreTrackKey
                     if (restoreMs != null && restoreMs > 0L && (restoreKey == null || player.currentMediaItem?.mediaId == restoreKey)) {
-                        if (player.currentPosition < (restoreMs - 1_500L).coerceAtLeast(0L)) {
-                            runCatching { player.seekTo(restoreMs) }
-                            _positionMs.value = restoreMs
+                        val safeRestore = NotificationMetadataFormatter.clampResumePositionMs(
+                            restoreMs,
+                            player.duration.takeIf { it > 0L } ?: _state.value.durationMs,
+                        )
+                        if (player.currentPosition < (safeRestore - 1_500L).coerceAtLeast(0L)) {
+                            runCatching { player.seekTo(safeRestore) }
+                            _positionMs.value = safeRestore
                         } else {
                             pendingRestorePositionMs = null
                             pendingRestoreTrackKey = null
@@ -347,9 +354,14 @@ class AurenPlayerController(
 
                     if (changed) {
                         lastNotifLyricLine = null
-                        pendingRestorePositionMs = null
-                        pendingRestoreTrackKey = null
-                        _positionMs.value = 0L
+                        val isRestoringSameTrack = pendingRestoreTrackKey != null &&
+                            item.track.compositeKey == pendingRestoreTrackKey &&
+                            (pendingRestorePositionMs ?: 0L) > 0L
+                        if (!isRestoringSameTrack) {
+                            pendingRestorePositionMs = null
+                            pendingRestoreTrackKey = null
+                            _positionMs.value = 0L
+                        }
                         _state.update {
                             it.copy(
                                 currentIndex = idx,
@@ -359,7 +371,9 @@ class AurenPlayerController(
                             )
                         }
                         loadMetadataSideEffects(item.track)
-                        persistPlaybackState(overridePositionMs = 0L)
+                        if (!isRestoringSameTrack) {
+                            persistPlaybackState(overridePositionMs = 0L)
+                        }
                     }
                     if (idx >= queue.lastIndex - 2) enqueueSimilarTracks(item.track)
                     if (isPlaceholder) {
@@ -430,15 +444,43 @@ class AurenPlayerController(
             }
             if (queue.isEmpty()) return@launch
             val playback = queueDao.getPlaybackState()
+            val prefTrackKey = resumePrefs.getString(KEY_RESUME_TRACK, null)
+            val prefPosMs = resumePrefs.getLong(KEY_RESUME_POS_MS, 0L)
+            val prefUpdatedAt = resumePrefs.getLong(KEY_RESUME_UPDATED_AT, 0L)
+
+            val dbTrackKey = playback?.currentTrackKey
+            val preferredTrackKey = when {
+                prefTrackKey != null && prefUpdatedAt >= (playback?.updatedAtEpochMs ?: 0L) -> prefTrackKey
+                else -> dbTrackKey ?: prefTrackKey
+            }
+
             val idx = playback?.currentQueueId?.let { id ->
                 queue.indexOfFirst { it.queueId == id }
-            }?.takeIf { it >= 0 } ?: 0
+            }?.takeIf { it >= 0 }
+                ?: preferredTrackKey?.let { key ->
+                    queue.indexOfFirst { it.track.compositeKey == key }
+                }?.takeIf { it >= 0 }
+                ?: 0
+
+            val activeKey = queue[idx].track.compositeKey
+            val dbPosForTrack = if (dbTrackKey == activeKey) playback?.positionMs ?: 0L else 0L
+            val prefPosForTrack = if (prefTrackKey == activeKey) prefPosMs else 0L
+            val resumePosition = when {
+                prefTrackKey == activeKey && prefUpdatedAt >= (playback?.updatedAtEpochMs ?: 0L) && prefPosForTrack > 0L -> prefPosForTrack
+                dbPosForTrack > 0L -> dbPosForTrack
+                else -> prefPosForTrack
+            }.let { NotificationMetadataFormatter.clampResumePositionMs(it, queue[idx].track.durationMs) }
+
             val repeat = playback?.repeatMode?.let { mode ->
                 runCatching { RepeatMode.valueOf(mode) }.getOrNull()
             } ?: RepeatMode.OFF
             val shuffle = playback?.isShuffleEnabled ?: false
             originalQueueOrder = queue
-            _positionMs.value = playback?.positionMs ?: 0L
+            _positionMs.value = resumePosition
+            if (resumePosition > 0L) {
+                pendingRestorePositionMs = resumePosition
+                pendingRestoreTrackKey = activeKey
+            }
             _state.update {
                 it.copy(
                     queue = queue,
@@ -452,15 +494,12 @@ class AurenPlayerController(
                 applyRepeatAndShuffleToPlayer(ctrl, repeat, shuffle)
             }
             loadMetadataSideEffects(queue[idx].track)
-            val resumePosition = playback?.positionMs ?: 0L
-            if (resumePosition > 0L) {
-                pendingRestorePositionMs = resumePosition
-                pendingRestoreTrackKey = queue[idx].track.compositeKey
-                _positionMs.value = resumePosition
-            }
-            if (mediaController?.mediaItemCount == 0 || mediaController == null) {
+            val ctrl = mediaController
+            if (ctrl == null || ctrl.mediaItemCount == 0) {
                 // Rebuild a paused player timeline at the last saved position after process death.
                 playIndex(idx, autoPlay = false, rebuildTimeline = true, startPositionMs = resumePosition)
+            } else if (!ctrl.isPlaying && resumePosition > 0L && ctrl.currentPosition < (resumePosition - 1_500L).coerceAtLeast(0L)) {
+                runCatching { ctrl.seekTo(idx, resumePosition) }
             }
         }
     }
@@ -829,13 +868,25 @@ class AurenPlayerController(
             isReadyItem -> {
                 if (ctrl.playbackState == Player.STATE_ENDED) ctrl.seekTo(0L)
                 if (ctrl.playbackState == Player.STATE_IDLE) ctrl.prepare()
+                val restoreMs = pendingRestorePositionMs
+                val restoreKey = pendingRestoreTrackKey
+                if (restoreMs != null && restoreMs > 0L && (restoreKey == null || restoreKey == track.compositeKey)) {
+                    val safeRestore = NotificationMetadataFormatter.clampResumePositionMs(
+                        restoreMs,
+                        ctrl.duration.takeIf { it > 0L } ?: s.durationMs,
+                    )
+                    if (ctrl.currentPosition < (safeRestore - 1_500L).coerceAtLeast(0L)) {
+                        runCatching { ctrl.seekTo(safeRestore) }
+                        _positionMs.value = safeRestore
+                    }
+                }
                 ctrl.play()
             }
             else -> playIndex(
                 index = s.currentIndex.coerceAtLeast(0),
                 autoPlay = true,
                 rebuildTimeline = loadedQueueIds.isEmpty(),
-                startPositionMs = _positionMs.value,
+                startPositionMs = pendingRestorePositionMs?.takeIf { it > 0L } ?: _positionMs.value,
             )
         }
     }
@@ -1189,11 +1240,28 @@ class AurenPlayerController(
     private fun startPositionTicker() {
         positionTickerJob?.cancel()
         positionTickerJob = scope.launch {
-            var lastPersistAt = 0L
+            var lastPersistAt = SystemClock.elapsedRealtime()
             while (isActive) {
                 val ctrl = mediaController
                 if (ctrl != null && ctrl.isPlaying) {
                     val pos = ctrl.currentPosition.coerceAtLeast(0L)
+                    val restoreMs = pendingRestorePositionMs
+                    val restoreKey = pendingRestoreTrackKey
+                    val currentKey = _state.value.currentTrack?.compositeKey
+                    if (restoreMs != null && restoreMs > 0L && (restoreKey == null || restoreKey == currentKey)) {
+                        if (pos < (restoreMs - 1_500L).coerceAtLeast(0L)) {
+                            // Keep seeking until ExoPlayer honors the restored offset; never clobber UI/DB with 0ms.
+                            if (ctrl.playbackState == Player.STATE_READY) {
+                                runCatching { ctrl.seekTo(restoreMs) }
+                            }
+                            _positionMs.value = restoreMs
+                            delay(250L)
+                            continue
+                        } else {
+                            pendingRestorePositionMs = null
+                            pendingRestoreTrackKey = null
+                        }
+                    }
                     _positionMs.value = pos
                     val dur = ctrl.duration
                     if (dur > 0L && dur != _state.value.durationMs) {
@@ -1201,7 +1269,7 @@ class AurenPlayerController(
                     }
                     pushNotificationLyricForPosition(pos)
                     val now = SystemClock.elapsedRealtime()
-                    if (now - lastPersistAt >= 2_000L) {
+                    if (pos > 0L && now - lastPersistAt >= 1_500L) {
                         lastPersistAt = now
                         persistPlaybackState(overridePositionMs = pos)
                     }
@@ -1337,18 +1405,65 @@ class AurenPlayerController(
         if (pos == 0L && pendingRestorePositionMs != null && pendingRestorePositionMs!! > 0L) {
             return
         }
+        val nowMs = System.currentTimeMillis()
+        val trackKey = s.currentTrack?.compositeKey
+        if (trackKey != null) {
+            saveResumeSnapshot(trackKey, pos, nowMs, sync = false)
+        }
         scope.launch {
             queueDao.savePlaybackState(
                 PlaybackStateEntity(
                     id = 1,
                     currentQueueId = s.currentQueueItem?.queueId,
-                    currentTrackKey = s.currentTrack?.compositeKey,
+                    currentTrackKey = trackKey,
                     positionMs = pos,
                     repeatMode = s.repeatMode.name,
                     isShuffleEnabled = s.shuffleEnabled,
-                    updatedAtEpochMs = System.currentTimeMillis(),
+                    updatedAtEpochMs = nowMs,
                 )
             )
+        }
+    }
+
+    fun flushPlaybackPosition() {
+        val s = _state.value
+        val ctrl = mediaController
+        val livePos = ctrl?.let {
+            if (it.playbackState != Player.STATE_IDLE &&
+                it.mediaItemCount > 0 &&
+                it.currentMediaItem?.localConfiguration?.uri?.scheme != PLACEHOLDER_SCHEME
+            ) {
+                it.currentPosition.coerceAtLeast(0L)
+            } else null
+        }
+        val pending = pendingRestorePositionMs?.takeIf { it > 0L }
+        val pos = when {
+            pending != null && (livePos == null || livePos == 0L) -> pending
+            livePos != null -> livePos
+            else -> _positionMs.value
+        }
+        val nowMs = System.currentTimeMillis()
+        val trackKey = s.currentTrack?.compositeKey
+        if (trackKey != null) {
+            saveResumeSnapshot(trackKey, pos, nowMs, sync = true)
+        }
+        persistPlaybackState(overridePositionMs = pos)
+    }
+
+    private fun saveResumeSnapshot(
+        trackKey: String,
+        positionMs: Long,
+        updatedAtMs: Long,
+        sync: Boolean,
+    ) {
+        val editor = resumePrefs.edit()
+            .putString(KEY_RESUME_TRACK, trackKey)
+            .putLong(KEY_RESUME_POS_MS, positionMs.coerceAtLeast(0L))
+            .putLong(KEY_RESUME_UPDATED_AT, updatedAtMs)
+        if (sync) {
+            editor.commit()
+        } else {
+            editor.apply()
         }
     }
 
@@ -1356,7 +1471,7 @@ class AurenPlayerController(
         positionTickerJob?.cancel()
         streamResolveJob?.cancel()
         lyricsJob?.cancel()
-        persistPlaybackState()
+        flushPlaybackPosition()
         controllerFuture?.let { MediaController.releaseFuture(it) }
         controllerFuture = null
         mediaController = null
@@ -1369,5 +1484,9 @@ class AurenPlayerController(
         private const val MAX_STREAM_RECOVERIES = 1
         private const val STREAM_RECOVERY_DELAY_MS = 650L
         private const val LYRIC_NOTIF_THROTTLE_MS = 1200L
+        internal const val RESUME_PREFS_NAME = "auren_resume_snapshot"
+        internal const val KEY_RESUME_TRACK = "resume_track_key"
+        internal const val KEY_RESUME_POS_MS = "resume_pos_ms"
+        internal const val KEY_RESUME_UPDATED_AT = "resume_updated_at"
     }
 }

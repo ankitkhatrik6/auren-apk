@@ -355,6 +355,15 @@ class AurenPlaybackService : MediaSessionService() {
                         } else {
                             existing?.positionMs ?: 0L
                         }
+                        val nowMs = System.currentTimeMillis()
+                        if (effectiveTrackKey != null && effectivePos > 0L) {
+                            getSharedPreferences(AurenPlayerController.RESUME_PREFS_NAME, MODE_PRIVATE)
+                                .edit()
+                                .putString(AurenPlayerController.KEY_RESUME_TRACK, effectiveTrackKey)
+                                .putLong(AurenPlayerController.KEY_RESUME_POS_MS, effectivePos)
+                                .putLong(AurenPlayerController.KEY_RESUME_UPDATED_AT, nowMs)
+                                .commit()
+                        }
                         queueDao.savePlaybackState(
                             PlaybackStateEntity(
                                 id = 1,
@@ -363,7 +372,7 @@ class AurenPlaybackService : MediaSessionService() {
                                 positionMs = effectivePos,
                                 repeatMode = existing?.repeatMode ?: RepeatMode.OFF.name,
                                 isShuffleEnabled = existing?.isShuffleEnabled ?: player.shuffleModeEnabled,
-                                updatedAtEpochMs = System.currentTimeMillis(),
+                                updatedAtEpochMs = nowMs,
                             )
                         )
                     }
