@@ -388,6 +388,13 @@ class LibraryViewModel(private val container: AurenAppContainer) : ViewModel() {
     private val _statusMessage = MutableStateFlow<String?>(null)
     val statusMessage: StateFlow<String?> = _statusMessage.asStateFlow()
 
+    private val _spotifyImportState = MutableStateFlow<com.auren.music.data.spotify.SpotifyImportState>(
+        com.auren.music.data.spotify.SpotifyImportState.Idle
+    )
+    val spotifyImportState: StateFlow<com.auren.music.data.spotify.SpotifyImportState> =
+        _spotifyImportState.asStateFlow()
+    private var spotifyImportJob: kotlinx.coroutines.Job? = null
+
     val playlists: StateFlow<List<PlaylistSummary>> = container.playlistRepository.observeUserPlaylists()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
@@ -518,6 +525,91 @@ class LibraryViewModel(private val container: AurenAppContainer) : ViewModel() {
             container.playlistRepository.importPlaylistJson(json)
                 .onSuccess { _statusMessage.value = "Playlist imported successfully" }
                 .onFailure { _statusMessage.value = "Import failed: ${it.message}" }
+        }
+    }
+
+    fun startSpotifyImport(rawUrl: String) {
+        if (!container.networkMonitor.isCurrentlyOnline()) {
+            _spotifyImportState.value = com.auren.music.data.spotify.SpotifyImportState.Error(
+                "You're offline. Connect to the internet to import a Spotify playlist."
+            )
+            return
+        }
+        spotifyImportJob?.cancel()
+        spotifyImportJob = viewModelScope.launch {
+            _spotifyImportState.value = com.auren.music.data.spotify.SpotifyImportState.FetchingPlaylist
+            val fetched = container.spotifyPlaylistImporter.fetchPlaylist(rawUrl)
+            val payload = fetched.getOrElse { err ->
+                _spotifyImportState.value = com.auren.music.data.spotify.SpotifyImportState.Error(
+                    err.message ?: "Unable to fetch that Spotify playlist. Make sure it's public."
+                )
+                return@launch
+            }
+
+            val result = try {
+                container.spotifyPlaylistImporter.matchPlaylistTracks(payload) { progress ->
+                    _spotifyImportState.value = com.auren.music.data.spotify.SpotifyImportState.Matching(
+                        playlistTitle = progress.playlist.title,
+                        playlistArtworkUrl = progress.playlist.artworkUrl,
+                        processed = progress.processed,
+                        total = progress.total,
+                        matchedCount = progress.matchedCount,
+                        skippedCount = progress.skippedCount,
+                        currentTrackTitle = progress.currentTrackTitle,
+                        recentMatches = progress.recentMatches,
+                    )
+                }
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (err: Throwable) {
+                _spotifyImportState.value = com.auren.music.data.spotify.SpotifyImportState.Error(
+                    err.message ?: "Failed while matching songs from Spotify."
+                )
+                return@launch
+            }
+
+            if (result.matchedTracks.isEmpty()) {
+                _spotifyImportState.value = com.auren.music.data.spotify.SpotifyImportState.Error(
+                    "Couldn't find playable matches for '${payload.title}'. Try another public playlist."
+                )
+                return@launch
+            }
+
+            _spotifyImportState.value = com.auren.music.data.spotify.SpotifyImportState.Saving(
+                playlistTitle = payload.title,
+                playlistArtworkUrl = payload.artworkUrl ?: result.matchedTracks.firstOrNull { !it.artworkUrl.isNullOrBlank() }?.artworkUrl,
+                matchedCount = result.matchedTracks.size,
+                skippedCount = result.skippedCount,
+            )
+
+            val newId = container.playlistRepository.createPlaylist(payload.title, payload.description)
+            container.playlistRepository.addTracksToPlaylist(newId, result.matchedTracks)
+            val artwork = payload.artworkUrl
+                ?: result.matchedTracks.firstOrNull { !it.artworkUrl.isNullOrBlank() }?.artworkUrl
+            if (!artwork.isNullOrBlank()) {
+                container.playlistRepository.updatePlaylistArtwork(newId, artwork)
+            }
+
+            _spotifyImportState.value = com.auren.music.data.spotify.SpotifyImportState.Completed(
+                playlistId = newId,
+                playlistTitle = payload.title,
+                playlistArtworkUrl = artwork,
+                matchedCount = result.matchedTracks.size,
+                skippedCount = result.skippedCount,
+            )
+            _statusMessage.value = "Imported ${result.matchedTracks.size} tracks into '${payload.title}'"
+        }
+    }
+
+    fun cancelSpotifyImport() {
+        spotifyImportJob?.cancel()
+        spotifyImportJob = null
+        _spotifyImportState.value = com.auren.music.data.spotify.SpotifyImportState.Idle
+    }
+
+    fun resetSpotifyImport() {
+        if (spotifyImportJob?.isActive != true) {
+            _spotifyImportState.value = com.auren.music.data.spotify.SpotifyImportState.Idle
         }
     }
 

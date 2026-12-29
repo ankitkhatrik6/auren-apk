@@ -138,6 +138,7 @@ fun LibraryScreen(
     onDeleteDownload: (String) -> Unit,
     onPlayDownload: (DownloadItem) -> Unit,
     onRetryWaitingDownloads: () -> Unit = {},
+    onImportSpotify: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val extras = LocalAurenColors.current
@@ -213,12 +214,87 @@ fun LibraryScreen(
                 ) {
             when (effectiveTab) {
                 LibraryTab.PLAYLISTS -> {
+                    item(key = "spotify_import_banner") {
+                        LiquidGlassSurface(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 20.dp)
+                                .clickable(onClick = onImportSpotify)
+                                .testTag("library_import_spotify_card"),
+                            shape = RoundedCornerShape(22.dp),
+                            style = GlassEffectStyle.CLEAR,
+                            tintColor = com.auren.music.ui.components.SpotifyEmerald,
+                            tintAlpha = 0.08f,
+                            baseAlpha = 0.18f,
+                            elevated = false,
+                            borderAlpha = 0.16f,
+                            darkScrimAlpha = 0f,
+                            enableBlur = true,
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 16.dp, vertical = 14.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(40.dp)
+                                        .clip(CircleShape)
+                                        .background(com.auren.music.ui.components.SpotifyEmerald.copy(alpha = 0.20f))
+                                        .border(
+                                            1.dp,
+                                            com.auren.music.ui.components.SpotifyEmerald.copy(alpha = 0.45f),
+                                            CircleShape,
+                                        ),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    ShadowedGlassIcon(
+                                        imageVector = Icons.Filled.LibraryMusic,
+                                        contentDescription = null,
+                                        tint = com.auren.music.ui.components.SpotifyEmerald,
+                                        modifier = Modifier.size(20.dp),
+                                    )
+                                }
+                                Spacer(Modifier.width(12.dp))
+                                Column(Modifier.weight(1f)) {
+                                    Text(
+                                        text = "Import from Spotify",
+                                        style = MaterialTheme.typography.titleSmall.copy(
+                                            fontWeight = FontWeight.SemiBold,
+                                            shadow = AurenGlassTextShadow,
+                                        ),
+                                        color = Color.White,
+                                    )
+                                    Text(
+                                        text = "Paste any public playlist link",
+                                        style = MaterialTheme.typography.bodySmall.copy(shadow = AurenGlassTextShadow),
+                                        color = Color.White.copy(alpha = 0.76f),
+                                    )
+                                }
+                                GlassControlPill(
+                                    selected = true,
+                                    modifier = Modifier.height(34.dp),
+                                ) {
+                                    Text(
+                                        text = "Import",
+                                        style = MaterialTheme.typography.labelMedium.copy(
+                                            fontWeight = FontWeight.SemiBold,
+                                            shadow = AurenGlassTextShadow,
+                                        ),
+                                        color = Color.White,
+                                        modifier = Modifier.padding(horizontal = 14.dp),
+                                    )
+                                }
+                            }
+                        }
+                    }
                     if (filteredPlaylists.isEmpty()) {
                         item {
                             EmptyStatePanel(
                                 icon = Icons.Filled.LibraryMusic,
                                 title = if (filterQuery.isNotBlank()) "No matching playlists" else "Your archive awaits",
-                                subtitle = if (filterQuery.isNotBlank()) "Try a different filter term." else "Create a custom playlist or import an AUREN JSON backup.",
+                                subtitle = if (filterQuery.isNotBlank()) "Try a different filter term." else "Create a custom playlist, import from Spotify, or load a JSON backup.",
                                 actionLabel = if (filterQuery.isBlank()) "Create playlist" else null,
                                 onAction = if (filterQuery.isBlank()) onQuickAdd else null,
                             )

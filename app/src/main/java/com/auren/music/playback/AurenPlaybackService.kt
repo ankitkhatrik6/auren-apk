@@ -149,36 +149,41 @@ class AurenPlaybackService : MediaSessionService() {
                 activeAudioSessionId = audioSessionId
                 if (sessionChanged) {
                     needsTrackEqReapply = true
+                    syncEqualizerState(forceRecreate = true)
+                } else if (!isEqualizerHealthy()) {
+                    syncEqualizerState(forceRecreate = false)
                 }
-                syncEqualizerState(forceRecreate = true)
             }
 
             override fun onMediaItemTransition(mediaItem: androidx.media3.common.MediaItem?, reason: Int) {
                 val uri = mediaItem?.localConfiguration?.uri
                 if (uri?.scheme == "auren") return
+                if (player.volume < 0.99f) player.volume = 1f
                 val mediaId = mediaItem?.mediaId
                 if (mediaId != lastAppliedTrackMediaId || reason == Player.MEDIA_ITEM_TRANSITION_REASON_AUTO) {
                     lastAppliedTrackMediaId = mediaId
-                    needsTrackEqReapply = true
-                    if (player.playbackState == Player.STATE_READY && EqualizerBridge.lastEnabled == true) {
-                        syncEqualizerState(forceRecreate = true)
+                    // Never release/recreate Equalizer on the same audioSessionId — doing so stalls AudioFlinger on many devices.
+                    if (EqualizerBridge.lastEnabled == true && !isEqualizerHealthy()) {
+                        syncEqualizerState(forceRecreate = false)
                     }
                 }
             }
 
             override fun onPlaybackStateChanged(playbackState: Int) {
                 if (playbackState == Player.STATE_READY) {
+                    if (player.volume < 0.99f) player.volume = 1f
                     if (needsTrackEqReapply || !isEqualizerHealthy()) {
-                        syncEqualizerState(forceRecreate = needsTrackEqReapply)
+                        syncEqualizerState(forceRecreate = false)
                     }
                 }
             }
 
             override fun onIsPlayingChanged(isPlaying: Boolean) {
-                if (isPlaying && (needsTrackEqReapply || !isEqualizerHealthy())) {
-                    syncEqualizerState(forceRecreate = needsTrackEqReapply)
-                }
                 if (isPlaying) {
+                    if (player.volume < 0.99f) player.volume = 1f
+                    if (needsTrackEqReapply || !isEqualizerHealthy()) {
+                        syncEqualizerState(forceRecreate = false)
+                    }
                     startLiveResumeSnapshotLoop(player)
                 } else {
                     snapshotJob?.cancel()
@@ -248,8 +253,6 @@ class AurenPlaybackService : MediaSessionService() {
     private fun createEqualizer(sessionId: Int): Equalizer? {
         return runCatching {
             Equalizer(EQ_PRIORITY, sessionId)
-        }.recoverCatching {
-            Equalizer(0, sessionId)
         }.onFailure { err ->
             Log.w(TAG, "Unable to attach Equalizer for session=$sessionId", err)
         }.getOrNull()
@@ -325,7 +328,7 @@ class AurenPlaybackService : MediaSessionService() {
             val minMb = range[0].toInt()
             val maxMb = range[1].toInt()
 
-            // Write all band levels FIRST while configuring the DSP filter bank.
+            // Write band levels only when changed so active DSP filters stay glitch-free.
             for (b in 0 until bandCount) {
                 val level = EqualizerBridge.mapBandLevelMillibels(
                     normalizedBands = normalizedBands,
@@ -334,10 +337,15 @@ class AurenPlaybackService : MediaSessionService() {
                     minMb = minMb,
                     maxMb = maxMb,
                 ).toShort()
-                eq.setBandLevel(b.toShort(), level)
+                val current = runCatching { eq.getBandLevel(b.toShort()) }.getOrNull()
+                if (current != level) {
+                    eq.setBandLevel(b.toShort(), level)
+                }
             }
-            // Enable AFTER bands are latched so the DSP initializes with the exact curve.
-            eq.enabled = true
+            // Enable only when transitioning from disabled to avoid stalling AudioFlinger on track changes.
+            if (!eq.enabled) {
+                eq.enabled = true
+            }
             eq.enabled
         }.onFailure { err ->
             Log.w(TAG, "Failed to apply Equalizer bands", err)
@@ -479,7 +487,7 @@ class AurenPlaybackService : MediaSessionService() {
 
     companion object {
         private const val TAG = "AurenPlaybackService"
-        private const val EQ_PRIORITY = 1000
+        private const val EQ_PRIORITY = 0
         const val CHANNEL_ID = "auren_playback"
         const val NOTIFICATION_ID = 1001
         @Volatile

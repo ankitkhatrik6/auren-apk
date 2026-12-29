@@ -138,6 +138,7 @@ private fun AurenRoot(container: com.auren.music.di.AurenAppContainer) {
     val downloadsMap by libraryVm.downloadsMap.collectAsStateWithLifecycle()
     val detailState by detailVm.uiState.collectAsStateWithLifecycle()
     val libMessage by libraryVm.statusMessage.collectAsStateWithLifecycle()
+    val spotifyImportState by libraryVm.spotifyImportState.collectAsStateWithLifecycle()
     val settingsMessage by settingsVm.statusMessage.collectAsStateWithLifecycle()
     val journeyState by journeyVm.uiState.collectAsStateWithLifecycle()
     val journeyTrackingState by journeyVm.trackingState.collectAsStateWithLifecycle()
@@ -201,6 +202,7 @@ private fun AurenRoot(container: com.auren.music.di.AurenAppContainer) {
     var openPlayerInQueue by remember { mutableStateOf(false) }
     var showQuickAdd by remember { mutableStateOf(false) }
     var showCreatePlaylist by remember { mutableStateOf(false) }
+    var showSpotifyImport by remember { mutableStateOf(false) }
     var showSaveQueueDialog by remember { mutableStateOf(false) }
     var optionsTrack by remember { mutableStateOf<Track?>(null) }
     var addToPlaylistTrack by remember { mutableStateOf<Track?>(null) }
@@ -664,6 +666,10 @@ private fun AurenRoot(container: com.auren.music.di.AurenAppContainer) {
                                                 container.playerController.playTrack(target, completedTracks.ifEmpty { listOf(target) })
                                             },
                                             onRetryWaitingDownloads = libraryVm::retryWaitingDownloads,
+                                            onImportSpotify = {
+                                                libraryVm.resetSpotifyImport()
+                                                showSpotifyImport = true
+                                            },
                                         )
                                         TopDestination.HISTORY -> HistoryScreen(
                                             entries = historyTimeline,
@@ -799,6 +805,29 @@ private fun AurenRoot(container: com.auren.music.di.AurenAppContainer) {
                         onImportFile = { importAudioFileLauncher.launch(arrayOf("audio/*")) },
                         onImportFolder = { importFolderLauncher.launch(null) },
                         onImportPlaylistJson = { importPlaylistJsonLauncher.launch(arrayOf("application/json", "*/*")) },
+                    )
+                }
+
+                if (showSpotifyImport) {
+                    com.auren.music.ui.components.SpotifyImportSheet(
+                        state = spotifyImportState,
+                        onStartImport = libraryVm::startSpotifyImport,
+                        onCancel = {
+                            libraryVm.cancelSpotifyImport()
+                            showSpotifyImport = false
+                        },
+                        onRetry = libraryVm::resetSpotifyImport,
+                        onDismiss = {
+                            libraryVm.cancelSpotifyImport()
+                            showSpotifyImport = false
+                        },
+                        onCompletedOpenPlaylist = { playlistId ->
+                            showSpotifyImport = false
+                            libraryVm.resetSpotifyImport()
+                            selectedDest = TopDestination.LIBRARY
+                            libraryVm.selectTab(LibraryTab.PLAYLISTS)
+                            openLocalPlaylistDetail(playlistId)
+                        },
                     )
                 }
 
