@@ -7,8 +7,10 @@ import com.metrolist.innertubex.cipher.YouTubeCipherService
 import com.metrolist.innertubex.extraction.AudioQuality
 import com.metrolist.innertubex.extraction.ContentHints
 import com.metrolist.innertubex.extraction.InnerTubeExtractor
+import com.metrolist.innertubex.extraction.StreamResolveException
 import com.metrolist.innertubex.extraction.YtConfigParserImpl
 import com.metrolist.innertubex.InnerTube
+import com.metrolist.innertubex.models.YouTubeLocale
 import com.auren.music.domain.model.AlbumDetail
 import com.auren.music.domain.model.ArtistDetail
 import com.auren.music.domain.model.HomeSection
@@ -61,6 +63,10 @@ class InnerTubeProvider(
     private val forceStandardQuality = ConcurrentHashMap.newKeySet<String>()
     private val streamApi by lazy {
         val client = InnerTube(httpClient = streamHttpClient)
+        // InnerTubeX otherwise inherits the device locale. Some Android vendor builds expose
+        // locale tags that YouTube rejects in player requests (HTTP 400 / no playable clients).
+        // Keep stream requests aligned with this provider's validated locale instead.
+        client.locale = YouTubeLocale(gl = gl, hl = hl)
         val configStore = RemotePlayerConfigStore(
             httpClient = client.httpClient,
             repository = PlayerConfigRepository.disabled(),
@@ -321,7 +327,15 @@ class InnerTubeProvider(
                     message.contains("timeout", ignoreCase = true) -> "NETWORK_TIMEOUT"
                     else -> "STREAM_RESOLUTION_FAILED"
                 }
-                val msg = "InnerTubeX $category (${e.javaClass.simpleName})."
+                val resolverReason = (e as? StreamResolveException)?.reason?.name
+                val detail = e.message.orEmpty().take(160)
+                val msg = buildString {
+                    append("InnerTubeX $category")
+                    resolverReason?.let { append(" [$it]") }
+                    append(" (${e.javaClass.simpleName})")
+                    if (detail.isNotBlank()) append(": $detail")
+                    append('.')
+                }
                 lastDiagnostic = msg
                 ResolvedStream.Unavailable("Couldn’t load this track. Check your connection and try again.")
             }
