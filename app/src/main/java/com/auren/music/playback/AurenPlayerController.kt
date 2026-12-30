@@ -440,7 +440,7 @@ class AurenPlayerController(
                         isPlaying = false,
                         isBuffering = false,
                         isResolvingStream = false,
-                        streamNotice = "Playback interrupted for ${track?.title ?: "track"}: ${error.errorCodeName}. Tap retry or skip next.",
+                        streamNotice = "Couldn’t play ${track?.title ?: "this track"}. Check your connection, then tap retry or skip to the next track.",
                     )
                 }
             }

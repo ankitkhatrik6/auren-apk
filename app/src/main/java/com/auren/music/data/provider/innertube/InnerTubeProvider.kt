@@ -269,20 +269,26 @@ class InnerTubeProvider(
                 val resolvedPlayable = playable
                     ?: throw highQualityFailure ?: IOException("No playable stream returned by InnerTubeX")
                 var finalPlayable = resolvedPlayable
-                if (useHighQuality && (resolvedPlayable.sabrBootstrap != null || resolvedPlayable.audioUrl.isBlank())) {
-                    lastDiagnostic = "High quality selected SABR audio; retrying with standard audio formats."
-                    val standard = try {
-                        streamApi.extract(
-                            videoId = track.externalId,
-                            hints = hints,
-                            audioQuality = AudioQuality.LOW,
-                        )
-                    } catch (e: Exception) {
-                        if (e is CancellationException) throw e
-                        null
-                    }
-                    if (standard != null && standard.sabrBootstrap == null && standard.audioUrl.isNotBlank()) {
-                        finalPlayable = standard
+                if (finalPlayable.sabrBootstrap != null || finalPlayable.audioUrl.isBlank()) {
+                    lastDiagnostic = "SABR audio selected; retrying standard audio resolution."
+                    // Retry even when LOW was requested: subsequent extractor requests may
+                    // select a different client profile and return a direct audio URL.
+                    for (attempt in 0 until STANDARD_AUDIO_RETRIES) {
+                        val standard = try {
+                            streamApi.extract(
+                                videoId = track.externalId,
+                                hints = hints,
+                                audioQuality = AudioQuality.LOW,
+                            )
+                        } catch (e: Exception) {
+                            if (e is CancellationException) throw e
+                            lastDiagnostic = "Standard audio retry ${attempt + 1} failed: ${e.javaClass.simpleName}."
+                            null
+                        }
+                        if (standard != null && standard.sabrBootstrap == null && standard.audioUrl.isNotBlank()) {
+                            finalPlayable = standard
+                            break
+                        }
                     }
                 }
                 val elapsedMs = (System.nanoTime() - startedAt) / 1_000_000
@@ -290,8 +296,8 @@ class InnerTubeProvider(
                     ?: finalPlayable.expiresAt?.toEpochMilliseconds()
                     ?: now + DEFAULT_STREAM_CACHE_MS
                 val result = if (finalPlayable.sabrBootstrap != null || finalPlayable.audioUrl.isBlank()) {
-                    lastDiagnostic = "InnerTubeX selected SABR audio; this Media3 adapter does not yet consume SABR segments."
-                    ResolvedStream.Unavailable(lastDiagnostic)
+                    lastDiagnostic = "InnerTubeX returned audio that this player cannot stream (SABR)."
+                    ResolvedStream.Unavailable("This track can’t be played right now. Try another track or try again later.")
                 } else {
                     ResolvedStream.Direct(
                         uri = finalPlayable.audioUrl,
@@ -306,6 +312,7 @@ class InnerTubeProvider(
                 }
                 result
             } catch (e: Exception) {
+                if (e is CancellationException) throw e
                 val message = e.message.orEmpty()
                 val category = when {
                     message.contains("429") || message.contains("rate", ignoreCase = true) -> "RATE_LIMITED"
@@ -316,7 +323,7 @@ class InnerTubeProvider(
                 }
                 val msg = "InnerTubeX $category (${e.javaClass.simpleName})."
                 lastDiagnostic = msg
-                ResolvedStream.Unavailable(reason = msg)
+                ResolvedStream.Unavailable("Couldn’t load this track. Check your connection and try again.")
             }
         }
 
@@ -385,6 +392,7 @@ class InnerTubeProvider(
             "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/133.0.0.0 Safari/537.36"
         private const val DEFAULT_STREAM_CACHE_MS = 3 * 60_000L
         private const val CACHE_EXPIRY_MARGIN_MS = 45_000L
+        private const val STANDARD_AUDIO_RETRIES = 2
         private val JSON_MEDIA_TYPE = "application/json; charset=utf-8".toMediaType()
     }
 }
