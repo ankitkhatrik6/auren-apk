@@ -20,6 +20,7 @@ import com.auren.music.domain.model.SearchResultPage
 import com.auren.music.domain.model.Track
 import com.auren.music.domain.repository.MusicProvider
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.withContext
@@ -243,39 +244,64 @@ class InnerTubeProvider(
                 streamCache.remove(cacheKey)
 
                 val startedAt = System.nanoTime()
-                var playable = streamApi.extract(
-                    videoId = track.externalId,
-                    hints = ContentHints(wantVideo = false, sabrFirst = false),
-                    audioQuality = if (useHighQuality) AudioQuality.HIGH else AudioQuality.LOW,
-                ) ?: throw IOException("No playable stream returned by InnerTubeX")
-                if (useHighQuality && (playable.sabrBootstrap != null || playable.audioUrl.isBlank())) {
-                    lastDiagnostic = "High quality selected SABR audio; retrying with standard audio formats."
-                    val standard = streamApi.extract(
+                val hints = ContentHints(wantVideo = false, sabrFirst = false)
+                var highQualityFailure: Exception? = null
+                var playable = try {
+                    streamApi.extract(
                         videoId = track.externalId,
-                        hints = ContentHints(wantVideo = false, sabrFirst = false),
+                        hints = hints,
+                        audioQuality = if (useHighQuality) AudioQuality.HIGH else AudioQuality.LOW,
+                    )
+                } catch (e: Exception) {
+                    if (e is CancellationException) throw e
+                    if (!useHighQuality) throw e
+                    highQualityFailure = e
+                    null
+                }
+                if (playable == null && useHighQuality) {
+                    lastDiagnostic = "High quality stream resolution failed; retrying with standard audio formats."
+                    playable = streamApi.extract(
+                        videoId = track.externalId,
+                        hints = hints,
                         audioQuality = AudioQuality.LOW,
                     )
+                }
+                val resolvedPlayable = playable
+                    ?: throw highQualityFailure ?: IOException("No playable stream returned by InnerTubeX")
+                var finalPlayable = resolvedPlayable
+                if (useHighQuality && (resolvedPlayable.sabrBootstrap != null || resolvedPlayable.audioUrl.isBlank())) {
+                    lastDiagnostic = "High quality selected SABR audio; retrying with standard audio formats."
+                    val standard = try {
+                        streamApi.extract(
+                            videoId = track.externalId,
+                            hints = hints,
+                            audioQuality = AudioQuality.LOW,
+                        )
+                    } catch (e: Exception) {
+                        if (e is CancellationException) throw e
+                        null
+                    }
                     if (standard != null && standard.sabrBootstrap == null && standard.audioUrl.isNotBlank()) {
-                        playable = standard
+                        finalPlayable = standard
                     }
                 }
                 val elapsedMs = (System.nanoTime() - startedAt) / 1_000_000
-                val expiry = InnerTubeStreamUrl.expiryEpochMs(playable.audioUrl)
-                    ?: playable.expiresAt?.toEpochMilliseconds()
+                val expiry = InnerTubeStreamUrl.expiryEpochMs(finalPlayable.audioUrl)
+                    ?: finalPlayable.expiresAt?.toEpochMilliseconds()
                     ?: now + DEFAULT_STREAM_CACHE_MS
-                val result = if (playable.sabrBootstrap != null || playable.audioUrl.isBlank()) {
+                val result = if (finalPlayable.sabrBootstrap != null || finalPlayable.audioUrl.isBlank()) {
                     lastDiagnostic = "InnerTubeX selected SABR audio; this Media3 adapter does not yet consume SABR segments."
                     ResolvedStream.Unavailable(lastDiagnostic)
                 } else {
                     ResolvedStream.Direct(
-                        uri = playable.audioUrl,
-                        mimeType = playable.mimeType,
-                        bitrateKbps = playable.bitrate?.div(1_000),
+                        uri = finalPlayable.audioUrl,
+                        mimeType = finalPlayable.mimeType,
+                        bitrateKbps = finalPlayable.bitrate?.div(1_000),
                         expiresAtEpochMs = expiry,
-                        headers = playable.headers,
+                        headers = finalPlayable.headers,
                     ).also {
                         streamCache[cacheKey] = CachedStream(it, expiry, "direct")
-                        lastDiagnostic = "InnerTubeX resolved ${playable.clientName} audio in ${elapsedMs} ms."
+                        lastDiagnostic = "InnerTubeX resolved ${finalPlayable.clientName} audio in ${elapsedMs} ms."
                     }
                 }
                 result
