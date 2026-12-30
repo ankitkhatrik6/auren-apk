@@ -215,21 +215,22 @@ fun LibraryScreen(
             when (effectiveTab) {
                 LibraryTab.PLAYLISTS -> {
                     item(key = "spotify_import_banner") {
-                        LiquidGlassSurface(
+                        androidx.compose.material3.Surface(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .padding(horizontal = 20.dp)
+                                .border(
+                                    width = 1.dp,
+                                    color = com.auren.music.ui.components.SpotifyBorder,
+                                    shape = RoundedCornerShape(20.dp),
+                                )
+                                .clip(RoundedCornerShape(20.dp))
                                 .clickable(onClick = onImportSpotify)
                                 .testTag("library_import_spotify_card"),
-                            shape = RoundedCornerShape(22.dp),
-                            style = GlassEffectStyle.CLEAR,
-                            tintColor = com.auren.music.ui.components.SpotifyEmerald,
-                            tintAlpha = 0.08f,
-                            baseAlpha = 0.18f,
-                            elevated = false,
-                            borderAlpha = 0.16f,
-                            darkScrimAlpha = 0f,
-                            enableBlur = true,
+                            shape = RoundedCornerShape(20.dp),
+                            color = com.auren.music.ui.components.SpotifyBannerSurface,
+                            tonalElevation = 0.dp,
+                            shadowElevation = 4.dp,
                         ) {
                             Row(
                                 modifier = Modifier
@@ -239,17 +240,17 @@ fun LibraryScreen(
                             ) {
                                 Box(
                                     modifier = Modifier
-                                        .size(40.dp)
+                                        .size(42.dp)
                                         .clip(CircleShape)
-                                        .background(com.auren.music.ui.components.SpotifyEmerald.copy(alpha = 0.20f))
+                                        .background(com.auren.music.ui.components.SpotifyEmerald.copy(alpha = 0.16f))
                                         .border(
                                             1.dp,
-                                            com.auren.music.ui.components.SpotifyEmerald.copy(alpha = 0.45f),
+                                            com.auren.music.ui.components.SpotifyEmerald.copy(alpha = 0.50f),
                                             CircleShape,
                                         ),
                                     contentAlignment = Alignment.Center,
                                 ) {
-                                    ShadowedGlassIcon(
+                                    Icon(
                                         imageVector = Icons.Filled.LibraryMusic,
                                         contentDescription = null,
                                         tint = com.auren.music.ui.components.SpotifyEmerald,
@@ -262,27 +263,28 @@ fun LibraryScreen(
                                         text = "Import from Spotify",
                                         style = MaterialTheme.typography.titleSmall.copy(
                                             fontWeight = FontWeight.SemiBold,
-                                            shadow = AurenGlassTextShadow,
                                         ),
                                         color = Color.White,
                                     )
                                     Text(
                                         text = "Paste any public playlist link",
-                                        style = MaterialTheme.typography.bodySmall.copy(shadow = AurenGlassTextShadow),
-                                        color = Color.White.copy(alpha = 0.76f),
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = com.auren.music.ui.components.SpotifyTextMuted,
                                     )
                                 }
-                                GlassControlPill(
-                                    selected = true,
-                                    modifier = Modifier.height(34.dp),
+                                Box(
+                                    modifier = Modifier
+                                        .height(34.dp)
+                                        .clip(CircleShape)
+                                        .background(com.auren.music.ui.components.SpotifyEmerald),
+                                    contentAlignment = Alignment.Center,
                                 ) {
                                     Text(
                                         text = "Import",
                                         style = MaterialTheme.typography.labelMedium.copy(
-                                            fontWeight = FontWeight.SemiBold,
-                                            shadow = AurenGlassTextShadow,
+                                            fontWeight = FontWeight.Bold,
                                         ),
-                                        color = Color.White,
+                                        color = Color(0xFF06160C),
                                         modifier = Modifier.padding(horizontal = 14.dp),
                                     )
                                 }

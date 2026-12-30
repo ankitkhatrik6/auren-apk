@@ -56,6 +56,7 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TextField
@@ -90,13 +91,17 @@ import androidx.compose.ui.unit.dp
 import com.auren.music.data.spotify.SpotifyImportState
 import com.auren.music.data.spotify.SpotifyPlaylistImporter
 import com.auren.music.domain.model.Track
-import com.auren.music.ui.theme.AurenTextSecondary
 import com.auren.music.ui.theme.LocalAurenColors
 import kotlinx.coroutines.delay
 import kotlin.math.cos
 import kotlin.math.sin
 
 val SpotifyEmerald = Color(0xFF1DB954)
+val SpotifySheetSurface = Color(0xFF121418)
+val SpotifyCardSurface = Color(0xFF1C2028)
+val SpotifyBannerSurface = Color(0xFF16191F)
+val SpotifyBorder = Color(0xFF2A303C)
+val SpotifyTextMuted = Color(0xFF9AA3B2)
 
 @Composable
 fun SpotifyImportSheet(
@@ -131,7 +136,7 @@ fun SpotifyImportSheet(
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(Color.Black.copy(alpha = 0.62f))
+            .background(Color.Black.copy(alpha = 0.72f))
             .clickable(
                 interactionSource = remember { MutableInteractionSource() },
                 indication = null,
@@ -139,28 +144,24 @@ fun SpotifyImportSheet(
             ),
         contentAlignment = Alignment.BottomCenter,
     ) {
-        GlassView(
+        Surface(
             modifier = Modifier
                 .fillMaxWidth()
                 .widthIn(max = 520.dp)
                 .windowInsetsPadding(WindowInsets.navigationBars)
                 .imePadding()
-                .padding(horizontal = 14.dp, vertical = 12.dp)
+                .padding(horizontal = 12.dp, vertical = 12.dp)
+                .border(1.dp, SpotifyBorder, RoundedCornerShape(28.dp))
                 .clickable(
                     interactionSource = remember { MutableInteractionSource() },
                     indication = null,
                     onClick = {},
                 )
                 .testTag("spotify_import_sheet"),
-            shape = RoundedCornerShape(30.dp),
-            glassEffectStyle = GlassEffectStyle.CLEAR,
-            isInteractive = false,
-            tintColor = SpotifyEmerald,
-            tintAlpha = 0.06f,
-            baseAlpha = 0.34f,
-            elevated = true,
-            borderAlpha = 0.18f,
-            darkScrimAlpha = 0.24f,
+            shape = RoundedCornerShape(28.dp),
+            color = SpotifySheetSurface,
+            tonalElevation = 0.dp,
+            shadowElevation = 20.dp,
         ) {
             Column(
                 modifier = Modifier
@@ -186,7 +187,7 @@ fun SpotifyImportSheet(
                         )
                         Text(
                             text = "Import from Spotify",
-                            style = MaterialTheme.typography.titleMedium.copy(shadow = AurenGlassTextShadow),
+                            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
                             color = Color.White,
                         )
                     }
@@ -194,10 +195,10 @@ fun SpotifyImportSheet(
                         onClick = { if (isBusy) onCancel() else onDismiss() },
                         modifier = Modifier.testTag("spotify_import_close"),
                     ) {
-                        ShadowedGlassIcon(
+                        Icon(
                             imageVector = Icons.Rounded.Close,
                             contentDescription = "Close",
-                            tint = Color.White.copy(alpha = 0.85f),
+                            tint = SpotifyTextMuted,
                             modifier = Modifier.size(20.dp),
                         )
                     }
@@ -245,7 +246,6 @@ fun SpotifyImportSheet(
                                     text = "Bring your Spotify playlists home",
                                     style = MaterialTheme.typography.headlineSmall.copy(
                                         fontWeight = FontWeight.SemiBold,
-                                        shadow = AurenGlassTextShadow,
                                     ),
                                     color = Color.White,
                                     textAlign = TextAlign.Center,
@@ -253,8 +253,8 @@ fun SpotifyImportSheet(
                                 Spacer(Modifier.height(6.dp))
                                 Text(
                                     text = "Paste any public Spotify playlist link — no login required.",
-                                    style = MaterialTheme.typography.bodySmall.copy(shadow = AurenGlassTextShadow),
-                                    color = Color.White.copy(alpha = 0.78f),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = SpotifyTextMuted,
                                     textAlign = TextAlign.Center,
                                 )
                                 Spacer(Modifier.height(16.dp))
@@ -264,17 +264,17 @@ fun SpotifyImportSheet(
                                     onValueChange = { urlInput = it },
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .clip(RoundedCornerShape(18.dp))
+                                        .clip(RoundedCornerShape(16.dp))
                                         .border(
                                             width = 1.dp,
-                                            color = if (isLinkValid) SpotifyEmerald.copy(alpha = 0.65f) else Color.White.copy(alpha = 0.16f),
-                                            shape = RoundedCornerShape(18.dp),
+                                            color = if (isLinkValid) SpotifyEmerald else SpotifyBorder,
+                                            shape = RoundedCornerShape(16.dp),
                                         )
                                         .testTag("spotify_url_input"),
                                     placeholder = {
                                         Text(
                                             "https://open.spotify.com/playlist/...",
-                                            color = Color.White.copy(alpha = 0.45f),
+                                            color = SpotifyTextMuted.copy(alpha = 0.7f),
                                             maxLines = 1,
                                             overflow = TextOverflow.Ellipsis,
                                         )
@@ -283,7 +283,7 @@ fun SpotifyImportSheet(
                                         Icon(
                                             imageVector = Icons.Rounded.Link,
                                             contentDescription = null,
-                                            tint = if (isLinkValid) SpotifyEmerald else Color.White.copy(alpha = 0.7f),
+                                            tint = if (isLinkValid) SpotifyEmerald else SpotifyTextMuted,
                                         )
                                     },
                                     trailingIcon = {
@@ -312,8 +312,8 @@ fun SpotifyImportSheet(
                                         onGo = { if (isLinkValid) onStartImport(urlInput) },
                                     ),
                                     colors = TextFieldDefaults.colors(
-                                        focusedContainerColor = Color.White.copy(alpha = 0.08f),
-                                        unfocusedContainerColor = Color.White.copy(alpha = 0.05f),
+                                        focusedContainerColor = SpotifyCardSurface,
+                                        unfocusedContainerColor = SpotifyCardSurface,
                                         focusedTextColor = Color.White,
                                         unfocusedTextColor = Color.White,
                                         focusedIndicatorColor = Color.Transparent,
@@ -340,8 +340,8 @@ fun SpotifyImportSheet(
                                     colors = ButtonDefaults.buttonColors(
                                         containerColor = SpotifyEmerald,
                                         contentColor = Color(0xFF06160C),
-                                        disabledContainerColor = Color.White.copy(alpha = 0.14f),
-                                        disabledContentColor = Color.White.copy(alpha = 0.45f),
+                                        disabledContainerColor = SpotifyCardSurface,
+                                        disabledContentColor = SpotifyTextMuted,
                                     ),
                                     modifier = Modifier
                                         .fillMaxWidth()
@@ -363,21 +363,21 @@ fun SpotifyImportSheet(
                             ) {
                                 Text(
                                     text = "Reading Spotify playlist…",
-                                    style = MaterialTheme.typography.titleMedium.copy(shadow = AurenGlassTextShadow),
+                                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
                                     color = Color.White,
                                 )
                                 Spacer(Modifier.height(6.dp))
                                 Text(
                                     text = "Fetching tracklist and cover art",
-                                    style = MaterialTheme.typography.bodySmall.copy(shadow = AurenGlassTextShadow),
-                                    color = Color.White.copy(alpha = 0.74f),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = SpotifyTextMuted,
                                 )
                                 Spacer(Modifier.height(16.dp))
                                 TextButton(
                                     onClick = onCancel,
                                     modifier = Modifier.height(48.dp),
                                 ) {
-                                    Text("Cancel", color = Color.White.copy(alpha = 0.8f))
+                                    Text("Cancel", color = SpotifyTextMuted)
                                 }
                             }
                         }
@@ -391,7 +391,6 @@ fun SpotifyImportSheet(
                                     text = state.playlistTitle,
                                     style = MaterialTheme.typography.titleMedium.copy(
                                         fontWeight = FontWeight.SemiBold,
-                                        shadow = AurenGlassTextShadow,
                                     ),
                                     color = Color.White,
                                     maxLines = 1,
@@ -411,7 +410,7 @@ fun SpotifyImportSheet(
                                     Text(
                                         text = "Finding: ${state.currentTrackTitle}",
                                         style = MaterialTheme.typography.bodySmall,
-                                        color = Color.White.copy(alpha = 0.68f),
+                                        color = SpotifyTextMuted,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis,
                                     )
@@ -436,7 +435,7 @@ fun SpotifyImportSheet(
                                     onClick = onCancel,
                                     modifier = Modifier.height(48.dp),
                                 ) {
-                                    Text("Cancel", color = Color.White.copy(alpha = 0.8f))
+                                    Text("Cancel", color = SpotifyTextMuted)
                                 }
                             }
                         }
@@ -448,7 +447,7 @@ fun SpotifyImportSheet(
                             ) {
                                 Text(
                                     text = "Saving '${state.playlistTitle}'…",
-                                    style = MaterialTheme.typography.titleMedium.copy(shadow = AurenGlassTextShadow),
+                                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
                                     color = Color.White,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
@@ -472,7 +471,6 @@ fun SpotifyImportSheet(
                                     text = "Playlist ready!",
                                     style = MaterialTheme.typography.headlineSmall.copy(
                                         fontWeight = FontWeight.SemiBold,
-                                        shadow = AurenGlassTextShadow,
                                     ),
                                     color = Color.White,
                                 )
@@ -497,14 +495,14 @@ fun SpotifyImportSheet(
                             ) {
                                 Text(
                                     text = "Import couldn't finish",
-                                    style = MaterialTheme.typography.titleMedium.copy(shadow = AurenGlassTextShadow),
+                                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
                                     color = Color.White,
                                 )
                                 Spacer(Modifier.height(6.dp))
                                 Text(
                                     text = state.message,
                                     style = MaterialTheme.typography.bodySmall,
-                                    color = Color.White.copy(alpha = 0.78f),
+                                    color = SpotifyTextMuted,
                                     textAlign = TextAlign.Center,
                                 )
                                 Spacer(Modifier.height(16.dp))
@@ -751,8 +749,8 @@ private fun MatchedTrackPreviewRow(track: Track) {
         modifier = Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(14.dp))
-            .background(Color.White.copy(alpha = 0.08f))
-            .border(1.dp, Color.White.copy(alpha = 0.10f), RoundedCornerShape(14.dp))
+            .background(SpotifyCardSurface)
+            .border(1.dp, SpotifyBorder, RoundedCornerShape(14.dp))
             .padding(horizontal = 10.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -766,7 +764,7 @@ private fun MatchedTrackPreviewRow(track: Track) {
         Column(Modifier.weight(1f)) {
             Text(
                 text = track.title,
-                style = MaterialTheme.typography.labelLarge.copy(shadow = AurenGlassTextShadow),
+                style = MaterialTheme.typography.labelLarge,
                 color = Color.White,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
@@ -774,7 +772,7 @@ private fun MatchedTrackPreviewRow(track: Track) {
             Text(
                 text = track.artist,
                 style = MaterialTheme.typography.labelSmall,
-                color = AurenTextSecondary,
+                color = SpotifyTextMuted,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
