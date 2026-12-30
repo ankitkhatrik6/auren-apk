@@ -216,7 +216,7 @@ class AurenAppContainer(context: Context) {
         )
     }
     val playlistRepository: MusicPlaylistRepository by lazy {
-        MusicPlaylistRepositoryImpl(database.playlistDao(), database.trackCacheDao())
+        MusicPlaylistRepositoryImpl(database.playlistDao(), database.trackCacheDao(), playlistCoverManager)
     }
     val spotifyPlaylistImporter: com.auren.music.data.spotify.SpotifyPlaylistImporter by lazy {
         com.auren.music.data.spotify.SpotifyPlaylistImporter(

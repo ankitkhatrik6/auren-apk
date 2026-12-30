@@ -574,6 +574,11 @@ private fun AurenRoot(container: com.auren.music.di.AurenAppContainer) {
                                             scope.launch { snackbarHostState.showSnackbar(msg) }
                                         }
                                     },
+                                    onAddSuggestedTrack = { track ->
+                                        detailVm.addSuggestedTrackToLocalPlaylist(track)
+                                        scope.launch { snackbarHostState.showSnackbar("Added '${track.title}'") }
+                                    },
+                                    onRefreshSuggestions = detailVm::refreshPlaylistSuggestions,
                                     downloadsMap = downloadsMap,
                                     onDownloadTracks = libraryVm::downloadTracks,
                                     onRemoveDownloads = libraryVm::removeDownloads,
@@ -832,26 +837,23 @@ private fun AurenRoot(container: com.auren.music.di.AurenAppContainer) {
                 }
 
                 if (showCreatePlaylist) {
-                    val seedArtUrls = recentTracks.mapNotNull { it.artworkUrl }.distinct()
                     CreatePlaylistDialog(
-                        canAutoCollage = seedArtUrls.isNotEmpty(),
+                        canAutoCollage = false,
                         onDismiss = { showCreatePlaylist = false },
                         onConfirm = { name ->
                             showCreatePlaylist = false
-                            libraryVm.createPlaylist(name)
-                            selectedDest = TopDestination.LIBRARY
-                            libraryVm.selectTab(LibraryTab.PLAYLISTS)
+                            libraryVm.createPlaylist(
+                                name = name,
+                                onCreated = { newId -> openLocalPlaylistDetail(newId) },
+                            )
                         },
                         onConfirmWithCover = { name, choice, uri ->
                             showCreatePlaylist = false
-                            val autoUrls = if (choice == com.auren.music.ui.components.PlaylistCoverChoice.AUTO_COLLAGE) seedArtUrls else emptyList()
                             libraryVm.createPlaylist(
                                 name = name,
                                 coverUri = if (choice == com.auren.music.ui.components.PlaylistCoverChoice.CUSTOM_PHOTO) uri else null,
-                                autoCoverSeedUrls = autoUrls,
+                                onCreated = { newId -> openLocalPlaylistDetail(newId) },
                             )
-                            selectedDest = TopDestination.LIBRARY
-                            libraryVm.selectTab(LibraryTab.PLAYLISTS)
                         },
                     )
                 }

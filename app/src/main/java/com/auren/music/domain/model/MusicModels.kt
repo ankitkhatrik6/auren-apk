@@ -288,7 +288,7 @@ enum class MiniPlayerStyle(val label: String, val description: String) {
 
     companion object {
         fun fromKey(key: String?): MiniPlayerStyle =
-            entries.firstOrNull { it.name == key } ?: MODERN
+            entries.firstOrNull { it.name == key } ?: ROUNDED
     }
 }
 

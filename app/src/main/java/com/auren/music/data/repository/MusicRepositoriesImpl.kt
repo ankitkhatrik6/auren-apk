@@ -634,6 +634,7 @@ class MusicDiscoveryRepositoryImpl(
 class MusicPlaylistRepositoryImpl(
     private val playlistDao: PlaylistDao,
     private val trackCacheDao: TrackCacheDao,
+    private val playlistCoverManager: com.auren.music.data.local.PlaylistCoverManager? = null,
 ) : MusicPlaylistRepository {
 
     override fun observeUserPlaylists(): Flow<List<PlaylistSummary>> =
@@ -679,45 +680,107 @@ class MusicPlaylistRepositoryImpl(
         playlistDao.updateArtwork(playlistId, artworkUrl, System.currentTimeMillis())
     }
 
+    override suspend fun refreshAutoPlaylistCover(playlistId: Long) {
+        val entity = playlistDao.getPlaylistById(playlistId) ?: return
+        val orderedTracks = playlistDao.getPlaylistTracksByAddedOrder(playlistId)
+        val artUrls = orderedTracks.mapNotNull { it.artworkUrl }.filter { it.isNotBlank() }
+        val action = com.auren.music.data.local.PlaylistCoverManager.resolveAutoCoverAction(
+            currentArtworkUrl = entity.artworkUrl,
+            orderedAddedArtworkUrls = artUrls,
+        )
+        val now = System.currentTimeMillis()
+        when (action) {
+            com.auren.music.data.local.AutoCoverAction.KeepCustom -> Unit
+            com.auren.music.data.local.AutoCoverAction.UseDefaultAuren -> {
+                playlistCoverManager?.cleanupAutoCollages(playlistId)
+                if (entity.artworkUrl != null) {
+                    playlistDao.updateArtwork(playlistId, null, now)
+                }
+            }
+            is com.auren.music.data.local.AutoCoverAction.UseSingleTrackCover -> {
+                playlistCoverManager?.cleanupAutoCollages(playlistId)
+                if (entity.artworkUrl != action.url) {
+                    playlistDao.updateArtwork(playlistId, action.url, now)
+                }
+            }
+            is com.auren.music.data.local.AutoCoverAction.UseFourTrackCollage -> {
+                val manager = playlistCoverManager
+                if (manager == null) {
+                    val fallback = action.firstFourUrls.first()
+                    if (entity.artworkUrl != fallback) {
+                        playlistDao.updateArtwork(playlistId, fallback, now)
+                    }
+                    return
+                }
+                val existing = manager.hasExistingCollageFile(playlistId, action.signature)
+                if (existing != null) {
+                    if (entity.artworkUrl != existing) {
+                        playlistDao.updateArtwork(playlistId, existing, now)
+                    }
+                    return
+                }
+                manager.generateFourCoverCollage(playlistId, action.firstFourUrls, signatureOverride = action.signature)
+                    .onSuccess { collageUri ->
+                        playlistDao.updateArtwork(playlistId, collageUri, System.currentTimeMillis())
+                    }
+                    .onFailure {
+                        val fallback = action.firstFourUrls.first()
+                        if (entity.artworkUrl.isNullOrBlank()) {
+                            playlistDao.updateArtwork(playlistId, fallback, System.currentTimeMillis())
+                        }
+                    }
+            }
+        }
+    }
+
     override suspend fun deletePlaylist(playlistId: Long) {
         playlistDao.deleteAllTracksFromPlaylist(playlistId)
         playlistDao.deletePlaylist(playlistId)
+        playlistCoverManager?.cleanupAutoCollages(playlistId)
     }
 
     override suspend fun addTrackToPlaylist(playlistId: Long, track: Track) {
         val now = System.currentTimeMillis()
         trackCacheDao.upsert(track.toCacheEntity(now))
-        val currentCount = playlistDao.getTrackCount(playlistId)
+        val existingRefs = playlistDao.getCrossRefsForPlaylist(playlistId)
+        if (existingRefs.any { it.trackCompositeKey == track.compositeKey }) {
+            refreshAutoPlaylistCover(playlistId)
+            return
+        }
+        val nextPos = (existingRefs.maxOfOrNull { it.position } ?: -1) + 1
         playlistDao.insertCrossRef(
             PlaylistTrackCrossRef(
                 playlistId = playlistId,
                 trackCompositeKey = track.compositeKey,
-                position = currentCount,
+                position = nextPos,
                 addedAtEpochMs = now,
             )
         )
-        if (playlistDao.getPlaylistById(playlistId)?.artworkUrl.isNullOrBlank() && !track.artworkUrl.isNullOrBlank()) {
-            playlistDao.updateArtwork(playlistId, track.artworkUrl, now)
-        }
+        refreshAutoPlaylistCover(playlistId)
     }
 
     override suspend fun addTracksToPlaylist(playlistId: Long, tracks: List<Track>) {
         if (tracks.isEmpty()) return
         val now = System.currentTimeMillis()
         trackCacheDao.upsertAll(tracks.map { it.toCacheEntity(now) })
-        var pos = playlistDao.getTrackCount(playlistId)
-        val refs = tracks.distinctBy { it.compositeKey }.map { track ->
-            PlaylistTrackCrossRef(playlistId, track.compositeKey, pos++, now)
+        val existingRefs = playlistDao.getCrossRefsForPlaylist(playlistId)
+        val existingKeys = existingRefs.map { it.trackCompositeKey }.toSet()
+        var pos = (existingRefs.maxOfOrNull { it.position } ?: -1) + 1
+        val refs = tracks
+            .distinctBy { it.compositeKey }
+            .filterNot { it.compositeKey in existingKeys }
+            .mapIndexed { idx, track ->
+                PlaylistTrackCrossRef(playlistId, track.compositeKey, pos++, now + idx)
+            }
+        if (refs.isNotEmpty()) {
+            playlistDao.insertCrossRefs(refs)
         }
-        playlistDao.insertCrossRefs(refs)
-        val firstArt = tracks.firstOrNull { !it.artworkUrl.isNullOrBlank() }?.artworkUrl
-        if (firstArt != null && playlistDao.getPlaylistById(playlistId)?.artworkUrl.isNullOrBlank()) {
-            playlistDao.updateArtwork(playlistId, firstArt, now)
-        }
+        refreshAutoPlaylistCover(playlistId)
     }
 
     override suspend fun removeTrackFromPlaylist(playlistId: Long, trackCompositeKey: String) {
         playlistDao.removeTrack(playlistId, trackCompositeKey)
+        refreshAutoPlaylistCover(playlistId)
     }
 
     override suspend fun reorderPlaylistTracks(playlistId: Long, orderedKeys: List<String>) {

@@ -85,6 +85,7 @@ interface MusicPlaylistRepository {
     suspend fun createPlaylist(name: String, description: String? = null): Long
     suspend fun renamePlaylist(playlistId: Long, newName: String)
     suspend fun updatePlaylistArtwork(playlistId: Long, artworkUrl: String?)
+    suspend fun refreshAutoPlaylistCover(playlistId: Long)
     suspend fun deletePlaylist(playlistId: Long)
     suspend fun addTrackToPlaylist(playlistId: Long, track: Track)
     suspend fun addTracksToPlaylist(playlistId: Long, tracks: List<Track>)
