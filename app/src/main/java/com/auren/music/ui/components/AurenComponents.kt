@@ -42,6 +42,7 @@ import androidx.compose.material.icons.filled.Album
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.DownloadDone
+import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.FavoriteBorder
 import androidx.compose.material.icons.filled.FolderOpen
@@ -60,6 +61,7 @@ import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.SkipNext
 import androidx.compose.material.icons.filled.SkipPrevious
 import androidx.compose.material.icons.filled.WifiOff
+import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.History
 import androidx.compose.material.icons.outlined.Home
 import androidx.compose.material.icons.outlined.LibraryMusic
@@ -432,7 +434,7 @@ fun FloatingBottomChrome(
     onTogglePlayPause: () -> Unit,
     onNext: () -> Unit,
     modifier: Modifier = Modifier,
-    miniPlayerStyle: MiniPlayerStyle = MiniPlayerStyle.MODERN,
+    miniPlayerStyle: MiniPlayerStyle = MiniPlayerStyle.ROUNDED,
     isFavorite: Boolean = false,
     onPrevious: () -> Unit = {},
     onToggleFavorite: () -> Unit = {},
@@ -1449,6 +1451,14 @@ fun CreatePlaylistDialog(
         PlaylistCoverChoice.KEEP -> initialCoverUrl
     }
 
+    val launchPhotoPicker: () -> Unit = {
+        photoPicker.launch(
+            androidx.activity.result.PickVisualMediaRequest(
+                androidx.activity.result.contract.ActivityResultContracts.PickVisualMedia.ImageOnly
+            )
+        )
+    }
+
     AlertDialog(
         onDismissRequest = onDismiss,
         containerColor = Color(0xFF16161B),
@@ -1459,78 +1469,56 @@ fun CreatePlaylistDialog(
             Column(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(14.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 if (showCoverControls && onConfirmWithCover != null) {
                     Box(
-                        modifier = Modifier
-                            .size(104.dp)
-                            .clip(RoundedCornerShape(18.dp))
-                            .clickable {
-                                photoPicker.launch(
-                                    androidx.activity.result.PickVisualMediaRequest(
-                                        androidx.activity.result.contract.ActivityResultContracts.PickVisualMedia.ImageOnly
-                                    )
-                                )
-                            }
-                            .testTag("playlist_cover_preview"),
+                        modifier = Modifier.size(120.dp),
+                        contentAlignment = Alignment.Center,
                     ) {
-                        AurenArtwork(
-                            url = previewUrl,
-                            contentDescription = "Playlist cover preview",
-                            cornerRadius = 18.dp,
-                            modifier = Modifier.fillMaxSize(),
-                        )
-                    }
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
-                    ) {
-                        GlassControlPill(
-                            selected = coverChoice == PlaylistCoverChoice.CUSTOM_PHOTO,
+                        Box(
                             modifier = Modifier
-                                .height(48.dp)
-                                .clickable {
-                                    photoPicker.launch(
-                                        androidx.activity.result.PickVisualMediaRequest(
-                                            androidx.activity.result.contract.ActivityResultContracts.PickVisualMedia.ImageOnly
-                                        )
-                                    )
-                                }
+                                .size(116.dp)
+                                .clip(RoundedCornerShape(18.dp))
+                                .border(
+                                    width = 1.dp,
+                                    color = if (coverChoice == PlaylistCoverChoice.CUSTOM_PHOTO) {
+                                        Color.White.copy(alpha = 0.28f)
+                                    } else {
+                                        Color.White.copy(alpha = 0.14f)
+                                    },
+                                    shape = RoundedCornerShape(18.dp),
+                                )
+                                .clickable(onClick = launchPhotoPicker)
+                                .testTag("playlist_cover_preview"),
+                        ) {
+                            AurenArtwork(
+                                url = previewUrl,
+                                contentDescription = "Playlist cover preview",
+                                cornerRadius = 18.dp,
+                                modifier = Modifier.fillMaxSize(),
+                            )
+                        }
+                        IconButton(
+                            onClick = launchPhotoPicker,
+                            modifier = Modifier
+                                .align(Alignment.BottomEnd)
                                 .testTag("playlist_pick_photo_button"),
                         ) {
-                            Box(Modifier.padding(horizontal = 12.dp), contentAlignment = Alignment.Center) {
-                                Text("Photo", style = MaterialTheme.typography.labelLarge, color = AurenTextPrimary, maxLines = 1)
-                            }
-                        }
-                        if (canAutoCollage) {
-                            GlassControlPill(
-                                selected = coverChoice == PlaylistCoverChoice.AUTO_COLLAGE,
+                            Box(
                                 modifier = Modifier
-                                    .height(48.dp)
-                                    .clickable {
-                                        pickedUri = null
-                                        coverChoice = PlaylistCoverChoice.AUTO_COLLAGE
-                                    }
-                                    .testTag("playlist_auto_cover_button"),
+                                    .size(26.dp)
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .background(Color(0xD916161B))
+                                    .border(0.8.dp, Color.White.copy(alpha = 0.20f), RoundedCornerShape(8.dp)),
+                                contentAlignment = Alignment.Center,
                             ) {
-                                Box(Modifier.padding(horizontal = 12.dp), contentAlignment = Alignment.Center) {
-                                    Text("Auto", style = MaterialTheme.typography.labelLarge, color = AurenTextPrimary, maxLines = 1)
-                                }
-                            }
-                        }
-                        GlassControlPill(
-                            selected = coverChoice == PlaylistCoverChoice.DEFAULT_LOGO,
-                            modifier = Modifier
-                                .height(48.dp)
-                                .clickable {
-                                    pickedUri = null
-                                    coverChoice = PlaylistCoverChoice.DEFAULT_LOGO
-                                }
-                                .testTag("playlist_default_cover_button"),
-                        ) {
-                            Box(Modifier.padding(horizontal = 12.dp), contentAlignment = Alignment.Center) {
-                                Text("AUREN", style = MaterialTheme.typography.labelLarge, color = AurenTextPrimary, maxLines = 1)
+                                Icon(
+                                    imageVector = Icons.Outlined.Edit,
+                                    contentDescription = "Choose cover from gallery",
+                                    tint = AurenTextPrimary,
+                                    modifier = Modifier.size(14.dp),
+                                )
                             }
                         }
                     }

@@ -23,8 +23,11 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.border
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.ArrowDownward
 import androidx.compose.material.icons.filled.ArrowUpward
 import androidx.compose.material.icons.filled.Delete
@@ -36,9 +39,11 @@ import androidx.compose.material.icons.filled.GridView
 import androidx.compose.material.icons.filled.Image
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.RestartAlt
 import androidx.compose.material.icons.filled.Shuffle
 import androidx.compose.material.icons.filled.WifiOff
+import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.FavoriteBorder
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -58,7 +63,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
@@ -104,6 +111,8 @@ fun DetailScreen(
     onGeneratePlaylistCollage: () -> Unit,
     onResetPlaylistCover: () -> Unit,
     onApplyLocalCoverUri: (android.net.Uri) -> Unit = {},
+    onAddSuggestedTrack: (Track) -> Unit = {},
+    onRefreshSuggestions: () -> Unit = {},
     downloadsMap: Map<String, DownloadItem> = emptyMap(),
     onDownloadTracks: (List<Track>, String) -> Unit = { _, _ -> },
     onRemoveDownloads: (List<Track>) -> Unit = {},
@@ -359,8 +368,12 @@ fun DetailScreen(
                         DetailTopBar(
                             onBack = onBack,
                             actions = {
-                                IconButton(onClick = { showRename = true }) { Icon(Icons.Filled.Edit, "Edit playlist") }
-                                IconButton(onClick = onExportLocalPlaylist) { Icon(Icons.Filled.Download, "Export playlist JSON") }
+                                IconButton(
+                                    onClick = { showRename = true },
+                                    modifier = Modifier.testTag("playlist_detail_edit_button"),
+                                ) {
+                                    Icon(Icons.Outlined.Edit, "Edit playlist")
+                                }
                                 IconButton(onClick = {
                                     p.id.toLongOrNull()?.let(onDeleteLocalPlaylist)
                                     onBack()
@@ -374,11 +387,19 @@ fun DetailScreen(
                                 cornerRadius = 20.dp,
                                 modifier = Modifier
                                     .size(196.dp)
-                                    .clickable { showRename = true },
+                                    .testTag("playlist_detail_cover"),
                             )
                             Spacer(Modifier.height(14.dp))
                             Text(p.name, style = MaterialTheme.typography.headlineMedium)
-                            Text("${tracks.size} tracks • Local Playlist", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Text(
+                                text = when {
+                                    tracks.isEmpty() -> "0 tracks • Add songs below"
+                                    tracks.size < 4 -> "${tracks.size} tracks • Collage updates at 4 songs"
+                                    else -> "${tracks.size} tracks • Local Playlist"
+                                },
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
                             Spacer(Modifier.height(14.dp))
                             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                                 Button(
@@ -424,6 +445,143 @@ fun DetailScreen(
                             if (idx < tracks.lastIndex) {
                                 IconButton(onClick = { onMoveLocalTrack(idx, idx + 1) }) {
                                     Icon(Icons.Filled.ArrowDownward, "Move down", modifier = Modifier.size(18.dp))
+                                }
+                            }
+                        }
+                    }
+                    item(key = "playlist_suggestions_header") {
+                        Spacer(Modifier.height(14.dp))
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 20.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = "Suggested songs",
+                                    style = MaterialTheme.typography.titleMedium,
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                )
+                                Text(
+                                    text = "Based on '${p.name}' and your favorites",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                            IconButton(
+                                onClick = onRefreshSuggestions,
+                                enabled = !uiState.isLoadingSuggestions,
+                                modifier = Modifier.testTag("playlist_suggestions_refresh"),
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Filled.Refresh,
+                                    contentDescription = "Refresh suggested songs",
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                        }
+                    }
+                    if (uiState.isLoadingSuggestions && uiState.suggestedTracks.isEmpty()) {
+                        item(key = "playlist_suggestions_loading") {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(vertical = 28.dp),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                CircularProgressIndicator(
+                                    color = extras.adaptive.vibrant,
+                                    modifier = Modifier.size(28.dp),
+                                    strokeWidth = 2.5.dp,
+                                )
+                            }
+                        }
+                    } else if (uiState.suggestedTracks.isEmpty()) {
+                        item(key = "playlist_suggestions_empty") {
+                            Surface(
+                                shape = RoundedCornerShape(16.dp),
+                                color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 20.dp, vertical = 8.dp),
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(14.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                ) {
+                                    Text(
+                                        text = uiState.suggestionsError ?: "No suggestions right now. Tap refresh to load more.",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.weight(1f),
+                                    )
+                                    OutlinedButton(
+                                        onClick = onRefreshSuggestions,
+                                        shape = CircleShape,
+                                    ) {
+                                        Text("Retry")
+                                    }
+                                }
+                            }
+                        }
+                    } else {
+                        items(uiState.suggestedTracks, key = { "suggested_${it.compositeKey}" }) { suggested ->
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clickable {
+                                        onPlayTrack(suggested, uiState.suggestedTracks)
+                                    }
+                                    .padding(start = 20.dp, end = 8.dp, top = 6.dp, bottom = 6.dp)
+                                    .testTag("suggested_track_row"),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                            ) {
+                                AurenArtwork(
+                                    url = suggested.artworkUrl,
+                                    contentDescription = suggested.title,
+                                    cornerRadius = 10.dp,
+                                    modifier = Modifier.size(48.dp),
+                                )
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = suggested.title,
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        color = MaterialTheme.colorScheme.onSurface,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                    Text(
+                                        text = suggested.artist,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                }
+                                IconButton(
+                                    onClick = { onAddSuggestedTrack(suggested) },
+                                    modifier = Modifier.testTag("suggested_track_add_button"),
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(30.dp)
+                                            .clip(CircleShape)
+                                            .border(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.65f), CircleShape),
+                                        contentAlignment = Alignment.Center,
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Filled.Add,
+                                            contentDescription = "Add ${suggested.title} to playlist",
+                                            tint = MaterialTheme.colorScheme.onSurface,
+                                            modifier = Modifier.size(18.dp),
+                                        )
+                                    }
                                 }
                             }
                         }

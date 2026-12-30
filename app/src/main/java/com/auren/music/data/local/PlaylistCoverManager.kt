@@ -15,11 +15,22 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.io.FileOutputStream
+import java.util.zip.CRC32
+
+/**
+ * Pure decision model for Spotify-style automatic playlist cover selection.
+ */
+sealed interface AutoCoverAction {
+    data object KeepCustom : AutoCoverAction
+    data object UseDefaultAuren : AutoCoverAction
+    data class UseSingleTrackCover(val url: String) : AutoCoverAction
+    data class UseFourTrackCollage(val firstFourUrls: List<String>, val signature: String) : AutoCoverAction
+}
 
 /**
  * Manages custom local playlist cover images:
  * - Copies user-picked gallery images (via zero-permission Photo Picker) to app-private files.
- * - Generates crisp 2x2 square JPEG collages from up to 4 distinct track artworks in a playlist.
+ * - Generates crisp 2x2 square JPEG collages from the first 4 distinct track artworks added.
  */
 class PlaylistCoverManager(
     private val context: Context,
@@ -43,6 +54,8 @@ class PlaylistCoverManager(
                     if (cropped !== decoded) cropped.recycle()
                     decoded.recycle()
                 } ?: error("Could not open selected image")
+                // Remove obsolete auto-collages when user picks a custom photo.
+                cleanupOldCollages(playlistId, keepFileName = null)
                 Uri.fromFile(outFile).toString()
             }
         }
@@ -50,10 +63,17 @@ class PlaylistCoverManager(
     suspend fun generateFourCoverCollage(
         playlistId: Long,
         artworkUrls: List<String>,
+        signatureOverride: String? = null,
     ): Result<String> = withContext(Dispatchers.IO) {
         runCatching {
             val distinctUrls = artworkUrls.filter { it.isNotBlank() }.distinct().take(4)
             if (distinctUrls.isEmpty()) error("Add tracks with album covers first.")
+
+            val signature = signatureOverride ?: computeCollageSignature(distinctUrls)
+            val cachedFile = File(coversDir, "pl_collage_${playlistId}_${signature}.jpg")
+            if (cachedFile.exists() && cachedFile.length() > 0L) {
+                return@runCatching Uri.fromFile(cachedFile).toString()
+            }
 
             val bitmaps = mutableListOf<Bitmap>()
             for (url in distinctUrls) {
@@ -81,7 +101,7 @@ class PlaylistCoverManager(
                 Rect(0, half, half, size),
                 Rect(half, half, size, size),
             )
-            // If fewer than 4 covers are available, fill remaining quadrants cyclically
+            // Fill quadrants in exact first-added order; repeat cyclically only if manual caller passed < 4.
             slots.forEachIndexed { idx, rect ->
                 val srcBmp = bitmaps[idx % bitmaps.size]
                 val sq = centerCropSquare(srcBmp, half)
@@ -89,7 +109,7 @@ class PlaylistCoverManager(
                 if (sq !== srcBmp) sq.recycle()
             }
 
-            // Subtle dark divider cross for crisp editorial collage separation
+            // Subtle dark divider cross for crisp editorial collage separation.
             val linePaint = Paint().apply {
                 color = 0xFF100D10.toInt()
                 strokeWidth = 4f
@@ -97,12 +117,30 @@ class PlaylistCoverManager(
             canvas.drawLine(half.toFloat(), 0f, half.toFloat(), size.toFloat(), linePaint)
             canvas.drawLine(0f, half.toFloat(), size.toFloat(), half.toFloat(), linePaint)
 
-            val outFile = File(coversDir, "pl_collage_${playlistId}_${System.currentTimeMillis()}.jpg")
-            FileOutputStream(outFile).use { fos ->
+            FileOutputStream(cachedFile).use { fos ->
                 output.compress(Bitmap.CompressFormat.JPEG, 92, fos)
             }
             output.recycle()
-            Uri.fromFile(outFile).toString()
+            cleanupOldCollages(playlistId, keepFileName = cachedFile.name)
+            Uri.fromFile(cachedFile).toString()
+        }
+    }
+
+    fun cleanupAutoCollages(playlistId: Long) {
+        runCatching { cleanupOldCollages(playlistId, keepFileName = null) }
+    }
+
+    fun hasExistingCollageFile(playlistId: Long, signature: String): String? {
+        val file = File(coversDir, "pl_collage_${playlistId}_${signature}.jpg")
+        return if (file.exists() && file.length() > 0L) Uri.fromFile(file).toString() else null
+    }
+
+    private fun cleanupOldCollages(playlistId: Long, keepFileName: String?) {
+        val prefix = "pl_collage_${playlistId}_"
+        coversDir.listFiles()?.forEach { file ->
+            if (file.name.startsWith(prefix) && file.name != keepFileName) {
+                runCatching { file.delete() }
+            }
         }
     }
 
@@ -116,5 +154,51 @@ class PlaylistCoverManager(
         else Bitmap.createScaledBitmap(squared, targetSize, targetSize, true)
         if (squared !== src && squared !== scaled) squared.recycle()
         return scaled
+    }
+
+    companion object {
+        private const val COLLAGE_MARKER = "/playlist_covers/pl_collage_"
+        private const val CUSTOM_PREFIX = "/playlist_covers/pl_"
+
+        fun isAutoCollageCover(artworkUrl: String?): Boolean {
+            if (artworkUrl.isNullOrBlank()) return false
+            return artworkUrl.contains(COLLAGE_MARKER)
+        }
+
+        fun isCustomGalleryCover(artworkUrl: String?): Boolean {
+            if (artworkUrl.isNullOrBlank()) return false
+            if (isAutoCollageCover(artworkUrl)) return false
+            return artworkUrl.startsWith("file://") && artworkUrl.contains(CUSTOM_PREFIX)
+        }
+
+        fun computeCollageSignature(urls: List<String>): String {
+            val crc = CRC32()
+            urls.forEach { url ->
+                crc.update(url.toByteArray(Charsets.UTF_8))
+                crc.update('|'.code)
+            }
+            return crc.value.toString(16)
+        }
+
+        fun resolveAutoCoverAction(
+            currentArtworkUrl: String?,
+            orderedAddedArtworkUrls: List<String>,
+        ): AutoCoverAction {
+            if (isCustomGalleryCover(currentArtworkUrl)) {
+                return AutoCoverAction.KeepCustom
+            }
+            val distinct = orderedAddedArtworkUrls.filter { it.isNotBlank() }.distinct()
+            return when {
+                distinct.isEmpty() -> AutoCoverAction.UseDefaultAuren
+                distinct.size < 4 -> AutoCoverAction.UseSingleTrackCover(distinct.first())
+                else -> {
+                    val firstFour = distinct.take(4)
+                    AutoCoverAction.UseFourTrackCollage(
+                        firstFourUrls = firstFour,
+                        signature = computeCollageSignature(firstFour),
+                    )
+                }
+            }
+        }
     }
 }

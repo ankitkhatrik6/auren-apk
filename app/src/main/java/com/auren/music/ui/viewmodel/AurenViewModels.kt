@@ -388,6 +388,13 @@ class LibraryViewModel(private val container: AurenAppContainer) : ViewModel() {
     private val _statusMessage = MutableStateFlow<String?>(null)
     val statusMessage: StateFlow<String?> = _statusMessage.asStateFlow()
 
+    private val _spotifyImportState = MutableStateFlow<com.auren.music.data.spotify.SpotifyImportState>(
+        com.auren.music.data.spotify.SpotifyImportState.Idle
+    )
+    val spotifyImportState: StateFlow<com.auren.music.data.spotify.SpotifyImportState> =
+        _spotifyImportState.asStateFlow()
+    private var spotifyImportJob: kotlinx.coroutines.Job? = null
+
     val playlists: StateFlow<List<PlaylistSummary>> = container.playlistRepository.observeUserPlaylists()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
@@ -449,20 +456,17 @@ class LibraryViewModel(private val container: AurenAppContainer) : ViewModel() {
         description: String? = null,
         coverUri: android.net.Uri? = null,
         autoCoverSeedUrls: List<String> = emptyList(),
+        onCreated: ((Long) -> Unit)? = null,
     ) {
         viewModelScope.launch {
             val id = container.playlistRepository.createPlaylist(name, description)
-            when {
-                coverUri != null -> {
-                    container.playlistCoverManager.saveGalleryCover(id, coverUri)
-                        .onSuccess { savedUri -> container.playlistRepository.updatePlaylistArtwork(id, savedUri) }
-                }
-                autoCoverSeedUrls.isNotEmpty() -> {
-                    container.playlistCoverManager.generateFourCoverCollage(id, autoCoverSeedUrls.shuffled().take(4))
-                        .onSuccess { collageUri -> container.playlistRepository.updatePlaylistArtwork(id, collageUri) }
-                }
+            if (coverUri != null) {
+                container.playlistCoverManager.saveGalleryCover(id, coverUri)
+                    .onSuccess { savedUri -> container.playlistRepository.updatePlaylistArtwork(id, savedUri) }
             }
+            // Empty playlists intentionally default to null (AUREN cover) until songs are added.
             _statusMessage.value = "Playlist '$name' created"
+            onCreated?.invoke(id)
         }
     }
 
@@ -501,12 +505,12 @@ class LibraryViewModel(private val container: AurenAppContainer) : ViewModel() {
                     container.playlistCoverManager.saveGalleryCover(id, coverUri)
                         .onSuccess { savedUri -> container.playlistRepository.updatePlaylistArtwork(id, savedUri) }
                 }
-                autoGenerateCover -> {
-                    val artUrls = tracks.mapNotNull { it.artworkUrl }.distinct().shuffled().take(4)
-                    if (artUrls.isNotEmpty()) {
-                        container.playlistCoverManager.generateFourCoverCollage(id, artUrls)
-                            .onSuccess { collageUri -> container.playlistRepository.updatePlaylistArtwork(id, collageUri) }
-                    }
+                !autoGenerateCover -> {
+                    container.playlistCoverManager.cleanupAutoCollages(id)
+                    container.playlistRepository.updatePlaylistArtwork(id, null)
+                }
+                else -> {
+                    container.playlistRepository.refreshAutoPlaylistCover(id)
                 }
             }
             _statusMessage.value = "Saved ${tracks.size} tracks to '$name'"
@@ -518,6 +522,91 @@ class LibraryViewModel(private val container: AurenAppContainer) : ViewModel() {
             container.playlistRepository.importPlaylistJson(json)
                 .onSuccess { _statusMessage.value = "Playlist imported successfully" }
                 .onFailure { _statusMessage.value = "Import failed: ${it.message}" }
+        }
+    }
+
+    fun startSpotifyImport(rawUrl: String) {
+        if (!container.networkMonitor.isCurrentlyOnline()) {
+            _spotifyImportState.value = com.auren.music.data.spotify.SpotifyImportState.Error(
+                "You're offline. Connect to the internet to import a Spotify playlist."
+            )
+            return
+        }
+        spotifyImportJob?.cancel()
+        spotifyImportJob = viewModelScope.launch {
+            _spotifyImportState.value = com.auren.music.data.spotify.SpotifyImportState.FetchingPlaylist
+            val fetched = container.spotifyPlaylistImporter.fetchPlaylist(rawUrl)
+            val payload = fetched.getOrElse { err ->
+                _spotifyImportState.value = com.auren.music.data.spotify.SpotifyImportState.Error(
+                    err.message ?: "Unable to fetch that Spotify playlist. Make sure it's public."
+                )
+                return@launch
+            }
+
+            val result = try {
+                container.spotifyPlaylistImporter.matchPlaylistTracks(payload) { progress ->
+                    _spotifyImportState.value = com.auren.music.data.spotify.SpotifyImportState.Matching(
+                        playlistTitle = progress.playlist.title,
+                        playlistArtworkUrl = progress.playlist.artworkUrl,
+                        processed = progress.processed,
+                        total = progress.total,
+                        matchedCount = progress.matchedCount,
+                        skippedCount = progress.skippedCount,
+                        currentTrackTitle = progress.currentTrackTitle,
+                        recentMatches = progress.recentMatches,
+                    )
+                }
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (err: Throwable) {
+                _spotifyImportState.value = com.auren.music.data.spotify.SpotifyImportState.Error(
+                    err.message ?: "Failed while matching songs from Spotify."
+                )
+                return@launch
+            }
+
+            if (result.matchedTracks.isEmpty()) {
+                _spotifyImportState.value = com.auren.music.data.spotify.SpotifyImportState.Error(
+                    "Couldn't find playable matches for '${payload.title}'. Try another public playlist."
+                )
+                return@launch
+            }
+
+            _spotifyImportState.value = com.auren.music.data.spotify.SpotifyImportState.Saving(
+                playlistTitle = payload.title,
+                playlistArtworkUrl = payload.artworkUrl ?: result.matchedTracks.firstOrNull { !it.artworkUrl.isNullOrBlank() }?.artworkUrl,
+                matchedCount = result.matchedTracks.size,
+                skippedCount = result.skippedCount,
+            )
+
+            val newId = container.playlistRepository.createPlaylist(payload.title, payload.description)
+            container.playlistRepository.addTracksToPlaylist(newId, result.matchedTracks)
+            val artwork = payload.artworkUrl
+                ?: result.matchedTracks.firstOrNull { !it.artworkUrl.isNullOrBlank() }?.artworkUrl
+            if (!artwork.isNullOrBlank()) {
+                container.playlistRepository.updatePlaylistArtwork(newId, artwork)
+            }
+
+            _spotifyImportState.value = com.auren.music.data.spotify.SpotifyImportState.Completed(
+                playlistId = newId,
+                playlistTitle = payload.title,
+                playlistArtworkUrl = artwork,
+                matchedCount = result.matchedTracks.size,
+                skippedCount = result.skippedCount,
+            )
+            _statusMessage.value = "Imported ${result.matchedTracks.size} tracks into '${payload.title}'"
+        }
+    }
+
+    fun cancelSpotifyImport() {
+        spotifyImportJob?.cancel()
+        spotifyImportJob = null
+        _spotifyImportState.value = com.auren.music.data.spotify.SpotifyImportState.Idle
+    }
+
+    fun resetSpotifyImport() {
+        if (spotifyImportJob?.isActive != true) {
+            _spotifyImportState.value = com.auren.music.data.spotify.SpotifyImportState.Idle
         }
     }
 
@@ -613,7 +702,13 @@ sealed interface DetailUiState {
     data class Artist(val detail: ArtistDetail, val isSaved: Boolean) : DetailUiState
     data class Album(val detail: AlbumDetail, val isSaved: Boolean) : DetailUiState
     data class RemotePlaylist(val detail: PlaylistDetail) : DetailUiState
-    data class LocalPlaylist(val summary: PlaylistSummary, val tracks: List<Track>) : DetailUiState
+    data class LocalPlaylist(
+        val summary: PlaylistSummary,
+        val tracks: List<Track>,
+        val suggestedTracks: List<Track> = emptyList(),
+        val isLoadingSuggestions: Boolean = false,
+        val suggestionsError: String? = null,
+    ) : DetailUiState
     data class Error(val message: String) : DetailUiState
 }
 
@@ -623,9 +718,17 @@ class DetailViewModel(private val container: AurenAppContainer) : ViewModel() {
 
     private var activeLocalPlaylistId: Long? = null
     private var localObserverJob: Job? = null
+    private var suggestionJob: Job? = null
+    private var suggestionSeedOffset: Int = 0
+    private var cachedSuggestedTracks: List<Track> = emptyList()
+    private var cachedSuggestionsLoading: Boolean = false
+    private var cachedSuggestionsError: String? = null
+    private var lastSuggestionsPlaylistId: Long? = null
+    private var lastSuggestionsQuery: String? = null
 
     fun loadArtist(providerId: ProviderId, artistId: String) {
         localObserverJob?.cancel()
+        suggestionJob?.cancel()
         _uiState.value = DetailUiState.Loading
         viewModelScope.launch {
             val savedKey = "${providerId.key}:$artistId"
@@ -638,6 +741,7 @@ class DetailViewModel(private val container: AurenAppContainer) : ViewModel() {
 
     fun loadAlbum(providerId: ProviderId, albumId: String) {
         localObserverJob?.cancel()
+        suggestionJob?.cancel()
         _uiState.value = DetailUiState.Loading
         viewModelScope.launch {
             val savedKey = "${providerId.key}:$albumId"
@@ -650,6 +754,7 @@ class DetailViewModel(private val container: AurenAppContainer) : ViewModel() {
 
     fun loadRemotePlaylist(providerId: ProviderId, playlistId: String) {
         localObserverJob?.cancel()
+        suggestionJob?.cancel()
         _uiState.value = DetailUiState.Loading
         viewModelScope.launch {
             container.metadataRepository.getPlaylist(providerId, playlistId)
@@ -661,6 +766,14 @@ class DetailViewModel(private val container: AurenAppContainer) : ViewModel() {
     fun loadLocalPlaylist(playlistId: Long) {
         activeLocalPlaylistId = playlistId
         localObserverJob?.cancel()
+        if (playlistId != lastSuggestionsPlaylistId) {
+            suggestionJob?.cancel()
+            suggestionSeedOffset = 0
+            cachedSuggestedTracks = emptyList()
+            cachedSuggestionsLoading = false
+            cachedSuggestionsError = null
+            lastSuggestionsQuery = null
+        }
         _uiState.value = DetailUiState.Loading
         localObserverJob = viewModelScope.launch {
             container.playlistRepository.observePlaylistTracks(playlistId).collect { tracks ->
@@ -668,6 +781,8 @@ class DetailViewModel(private val container: AurenAppContainer) : ViewModel() {
                 if (meta == null) {
                     _uiState.value = DetailUiState.Error("Playlist not found.")
                 } else {
+                    val existingKeys = tracks.map { it.compositeKey }.toSet()
+                    cachedSuggestedTracks = cachedSuggestedTracks.filterNot { it.compositeKey in existingKeys }
                     _uiState.value = DetailUiState.LocalPlaylist(
                         summary = PlaylistSummary(
                             id = meta.id.toString(),
@@ -675,13 +790,104 @@ class DetailViewModel(private val container: AurenAppContainer) : ViewModel() {
                             name = meta.name,
                             description = meta.description,
                             creator = "You",
-                            artworkUrl = meta.artworkUrl ?: tracks.firstOrNull { !it.artworkUrl.isNullOrBlank() }?.artworkUrl,
+                            artworkUrl = meta.artworkUrl,
                             trackCount = tracks.size,
                             isLocalUserPlaylist = true,
                         ),
                         tracks = tracks,
+                        suggestedTracks = cachedSuggestedTracks,
+                        isLoadingSuggestions = cachedSuggestionsLoading,
+                        suggestionsError = cachedSuggestionsError,
                     )
+                    if (lastSuggestionsPlaylistId != playlistId || lastSuggestionsQuery != meta.name) {
+                        fetchSuggestionsForPlaylist(playlistId, meta.name, existingKeys)
+                    }
                 }
+            }
+        }
+    }
+
+    fun refreshPlaylistSuggestions() {
+        val current = _uiState.value as? DetailUiState.LocalPlaylist ?: return
+        val id = activeLocalPlaylistId ?: return
+        suggestionSeedOffset += 1
+        fetchSuggestionsForPlaylist(
+            playlistId = id,
+            playlistName = current.summary.name,
+            existingKeys = current.tracks.map { it.compositeKey }.toSet(),
+        )
+    }
+
+    fun addSuggestedTrackToLocalPlaylist(track: Track) {
+        val id = activeLocalPlaylistId ?: return
+        cachedSuggestedTracks = cachedSuggestedTracks.filterNot { it.compositeKey == track.compositeKey }
+        val current = _uiState.value as? DetailUiState.LocalPlaylist
+        if (current != null) {
+            _uiState.value = current.copy(suggestedTracks = cachedSuggestedTracks)
+        }
+        viewModelScope.launch {
+            container.playlistRepository.addTrackToPlaylist(id, track)
+            val meta = container.database.playlistDao().getPlaylistById(id)
+            val latest = _uiState.value as? DetailUiState.LocalPlaylist
+            if (meta != null && latest != null && activeLocalPlaylistId == id) {
+                _uiState.value = latest.copy(
+                    summary = latest.summary.copy(artworkUrl = meta.artworkUrl),
+                )
+            }
+        }
+    }
+
+    private fun fetchSuggestionsForPlaylist(
+        playlistId: Long,
+        playlistName: String,
+        existingKeys: Set<String>,
+    ) {
+        suggestionJob?.cancel()
+        lastSuggestionsPlaylistId = playlistId
+        lastSuggestionsQuery = playlistName
+        cachedSuggestionsLoading = true
+        cachedSuggestionsError = null
+        (_uiState.value as? DetailUiState.LocalPlaylist)?.let { current ->
+            _uiState.value = current.copy(isLoadingSuggestions = true, suggestionsError = null)
+        }
+
+        suggestionJob = viewModelScope.launch {
+            val favoriteTracks = runCatching {
+                container.libraryRepository.favorites.firstOrNull().orEmpty()
+            }.getOrDefault(emptyList())
+
+            val query = PlaylistSuggestionsHelper.buildSuggestionQuery(playlistName, suggestionSeedOffset)
+            val searchResult = if (container.networkMonitor.isCurrentlyOnline()) {
+                container.searchRepository.search(query, SearchFilter.SONGS, includeLocal = true)
+            } else {
+                Result.failure(IllegalStateException("Offline — showing suggestions from your favorites."))
+            }
+
+            val searchTracks = searchResult.getOrNull()?.tracks.orEmpty()
+            val latestExisting = (_uiState.value as? DetailUiState.LocalPlaylist)
+                ?.tracks?.map { it.compositeKey }?.toSet() ?: existingKeys
+            val blended = PlaylistSuggestionsHelper.blendSuggestions(
+                searchTracks = searchTracks,
+                favoriteTracks = favoriteTracks,
+                existingKeys = latestExisting,
+                refreshCount = suggestionSeedOffset,
+                limit = 12,
+            )
+
+            if (activeLocalPlaylistId != playlistId) return@launch
+            cachedSuggestedTracks = blended
+            cachedSuggestionsLoading = false
+            cachedSuggestionsError = if (blended.isEmpty()) {
+                searchResult.exceptionOrNull()?.message ?: "No suggestions found right now. Tap refresh to try again."
+            } else {
+                null
+            }
+            (_uiState.value as? DetailUiState.LocalPlaylist)?.let { current ->
+                _uiState.value = current.copy(
+                    suggestedTracks = cachedSuggestedTracks,
+                    isLoadingSuggestions = false,
+                    suggestionsError = cachedSuggestionsError,
+                )
             }
         }
     }
@@ -720,6 +926,13 @@ class DetailViewModel(private val container: AurenAppContainer) : ViewModel() {
         val id = activeLocalPlaylistId ?: return
         viewModelScope.launch {
             container.playlistRepository.removeTrackFromPlaylist(id, trackCompositeKey)
+            val meta = container.database.playlistDao().getPlaylistById(id)
+            val latest = _uiState.value as? DetailUiState.LocalPlaylist
+            if (meta != null && latest != null && activeLocalPlaylistId == id) {
+                _uiState.value = latest.copy(
+                    summary = latest.summary.copy(artworkUrl = meta.artworkUrl),
+                )
+            }
         }
     }
 
@@ -727,7 +940,12 @@ class DetailViewModel(private val container: AurenAppContainer) : ViewModel() {
         val id = activeLocalPlaylistId ?: return
         viewModelScope.launch {
             container.playlistRepository.renamePlaylist(id, newName)
-            loadLocalPlaylist(id)
+            val meta = container.database.playlistDao().getPlaylistById(id)
+            val latest = _uiState.value as? DetailUiState.LocalPlaylist
+            if (meta != null && latest != null && activeLocalPlaylistId == id) {
+                _uiState.value = latest.copy(summary = latest.summary.copy(name = meta.name))
+                fetchSuggestionsForPlaylist(id, meta.name, latest.tracks.map { it.compositeKey }.toSet())
+            }
         }
     }
 
@@ -737,7 +955,9 @@ class DetailViewModel(private val container: AurenAppContainer) : ViewModel() {
             container.playlistCoverManager.saveGalleryCover(id, uri)
                 .onSuccess { savedUri ->
                     container.playlistRepository.updatePlaylistArtwork(id, savedUri)
-                    loadLocalPlaylist(id)
+                    (_uiState.value as? DetailUiState.LocalPlaylist)?.let { current ->
+                        _uiState.value = current.copy(summary = current.summary.copy(artworkUrl = savedUri))
+                    }
                     onResult("Playlist cover updated from gallery")
                 }
                 .onFailure { err ->
@@ -748,31 +968,36 @@ class DetailViewModel(private val container: AurenAppContainer) : ViewModel() {
 
     fun generateLocalPlaylistCollage(onResult: (String) -> Unit) {
         val id = activeLocalPlaylistId ?: return
-        val tracks = (_uiState.value as? DetailUiState.LocalPlaylist)?.tracks ?: return
-        val urls = tracks.mapNotNull { it.artworkUrl }
-        if (urls.isEmpty()) {
-            onResult("Add tracks with album covers first")
-            return
-        }
         viewModelScope.launch {
-            container.playlistCoverManager.generateFourCoverCollage(id, urls)
-                .onSuccess { collageUri ->
-                    container.playlistRepository.updatePlaylistArtwork(id, collageUri)
-                    loadLocalPlaylist(id)
-                    onResult("4-cover collage generated")
-                }
-                .onFailure { err ->
-                    onResult("Collage failed: ${err.message}")
-                }
+            // Clearing a custom cover lets refreshAutoPlaylistCover apply the exact Spotify rule:
+            // 0 songs -> AUREN default, 1-3 -> 1st song cover, 4+ -> 2x2 collage of first 4 songs added.
+            val currentArt = container.database.playlistDao().getPlaylistById(id)?.artworkUrl
+            if (com.auren.music.data.local.PlaylistCoverManager.isCustomGalleryCover(currentArt)) {
+                container.playlistRepository.updatePlaylistArtwork(id, null)
+            }
+            container.playlistRepository.refreshAutoPlaylistCover(id)
+            val updatedArt = container.database.playlistDao().getPlaylistById(id)?.artworkUrl
+            (_uiState.value as? DetailUiState.LocalPlaylist)?.let { current ->
+                _uiState.value = current.copy(summary = current.summary.copy(artworkUrl = updatedArt))
+            }
+            val msg = when {
+                updatedArt == null -> "Using default AUREN cover"
+                com.auren.music.data.local.PlaylistCoverManager.isAutoCollageCover(updatedArt) -> "Auto 4-cover collage enabled"
+                else -> "Using first song cover (collage starts at 4 songs)"
+            }
+            onResult(msg)
         }
     }
 
     fun resetLocalPlaylistCover(onResult: (String) -> Unit) {
         val id = activeLocalPlaylistId ?: return
         viewModelScope.launch {
+            container.playlistCoverManager.cleanupAutoCollages(id)
             container.playlistRepository.updatePlaylistArtwork(id, null)
-            loadLocalPlaylist(id)
-            onResult("Playlist cover reset")
+            (_uiState.value as? DetailUiState.LocalPlaylist)?.let { current ->
+                _uiState.value = current.copy(summary = current.summary.copy(artworkUrl = null))
+            }
+            onResult("Playlist cover reset to default AUREN")
         }
     }
 

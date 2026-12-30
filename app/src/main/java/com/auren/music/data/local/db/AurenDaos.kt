@@ -172,6 +172,19 @@ interface PlaylistDao {
     )
     suspend fun getPlaylistTracks(playlistId: Long): List<TrackCacheEntity>
 
+    @Query(
+        """
+        SELECT t.* FROM tracks_cache t
+        INNER JOIN playlist_tracks pt ON pt.trackCompositeKey = t.compositeKey
+        WHERE pt.playlistId = :playlistId
+        ORDER BY pt.addedAtEpochMs ASC, pt.position ASC
+        """
+    )
+    suspend fun getPlaylistTracksByAddedOrder(playlistId: Long): List<TrackCacheEntity>
+
+    @Query("SELECT * FROM playlist_tracks WHERE playlistId = :playlistId ORDER BY position ASC")
+    suspend fun getCrossRefsForPlaylist(playlistId: Long): List<PlaylistTrackCrossRef>
+
     @Query("SELECT * FROM playlist_tracks ORDER BY playlistId, position ASC")
     suspend fun getAllCrossRefs(): List<PlaylistTrackCrossRef>
 
@@ -201,13 +214,14 @@ interface PlaylistDao {
 
     @Transaction
     suspend fun replaceOrder(playlistId: Long, orderedKeys: List<String>, now: Long) {
+        val originalAddedAt = getCrossRefsForPlaylist(playlistId).associate { it.trackCompositeKey to it.addedAtEpochMs }
         deleteAllTracksFromPlaylist(playlistId)
         val refs = orderedKeys.mapIndexed { idx, key ->
             PlaylistTrackCrossRef(
                 playlistId = playlistId,
                 trackCompositeKey = key,
                 position = idx,
-                addedAtEpochMs = now,
+                addedAtEpochMs = originalAddedAt[key] ?: (now + idx),
             )
         }
         insertCrossRefs(refs)

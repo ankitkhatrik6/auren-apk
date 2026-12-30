@@ -29,7 +29,7 @@ data class AurenSettings(
     val dynamicArtworkColors: Boolean = true,
     val reducedMotion: Boolean = false,
     val playerArtworkStyle: PlayerArtworkStyle = PlayerArtworkStyle.FULL,
-    val miniPlayerStyle: MiniPlayerStyle = MiniPlayerStyle.MODERN,
+    val miniPlayerStyle: MiniPlayerStyle = MiniPlayerStyle.ROUNDED,
     val audioQuality: AudioQualityPreference = AudioQualityPreference.HIGH,
     val downloadQuality: DownloadQualityPreference = DownloadQualityPreference.HIGH,
     val gaplessPlayback: Boolean = true,

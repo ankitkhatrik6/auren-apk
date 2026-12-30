@@ -3,8 +3,8 @@ package com.auren.music.playback
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
+import android.content.Context
 import android.content.Intent
-import android.media.audiofx.Equalizer
 import android.os.Build
 import androidx.annotation.OptIn
 import androidx.media3.common.AudioAttributes
@@ -15,8 +15,11 @@ import androidx.media3.datasource.DefaultDataSource
 import androidx.media3.datasource.ResolvingDataSource
 import androidx.media3.datasource.okhttp.OkHttpDataSource
 import androidx.media3.datasource.DataSourceBitmapLoader
-import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.DefaultLoadControl
+import androidx.media3.exoplayer.DefaultRenderersFactory
+import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.audio.AudioSink
+import androidx.media3.exoplayer.audio.DefaultAudioSink
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.session.CacheBitmapLoader
 import androidx.media3.session.DefaultMediaNotificationProvider
@@ -78,10 +81,6 @@ class AurenPlaybackService : MediaSessionService() {
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private var mediaSession: MediaSession? = null
     private var exoPlayer: ExoPlayer? = null
-    private var equalizer: Equalizer? = null
-    private var activeAudioSessionId: Int = C.AUDIO_SESSION_ID_UNSET
-    private var needsTrackEqReapply: Boolean = false
-    private var lastAppliedTrackMediaId: String? = null
     private var snapshotJob: Job? = null
 
     override fun onCreate() {
@@ -125,7 +124,22 @@ class AurenPlaybackService : MediaSessionService() {
             .setContentType(C.AUDIO_CONTENT_TYPE_MUSIC)
             .build()
 
-        val player = ExoPlayer.Builder(this)
+        val eqProcessor = AurenEqualizerAudioProcessor { EqualizerBridge.currentSnapshot() }
+        val renderersFactory = object : DefaultRenderersFactory(this) {
+            override fun buildAudioSink(
+                context: Context,
+                enableFloatOutput: Boolean,
+                enableAudioTrackPlaybackParams: Boolean,
+            ): AudioSink {
+                return DefaultAudioSink.Builder(context)
+                    .setEnableFloatOutput(enableFloatOutput)
+                    .setEnableAudioTrackPlaybackParams(enableAudioTrackPlaybackParams)
+                    .setAudioProcessors(arrayOf(eqProcessor))
+                    .build()
+            }
+        }.setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_PREFER)
+
+        val player = ExoPlayer.Builder(this, renderersFactory)
             .setMediaSourceFactory(mediaSourceFactory)
             .setLoadControl(
                 DefaultLoadControl.Builder()
@@ -143,42 +157,19 @@ class AurenPlaybackService : MediaSessionService() {
             .build()
 
         player.addListener(object : Player.Listener {
-            override fun onAudioSessionIdChanged(audioSessionId: Int) {
-                if (audioSessionId == C.AUDIO_SESSION_ID_UNSET || audioSessionId <= 0) return
-                val sessionChanged = audioSessionId != activeAudioSessionId
-                activeAudioSessionId = audioSessionId
-                if (sessionChanged) {
-                    needsTrackEqReapply = true
-                }
-                syncEqualizerState(forceRecreate = true)
-            }
-
             override fun onMediaItemTransition(mediaItem: androidx.media3.common.MediaItem?, reason: Int) {
-                val uri = mediaItem?.localConfiguration?.uri
-                if (uri?.scheme == "auren") return
-                val mediaId = mediaItem?.mediaId
-                if (mediaId != lastAppliedTrackMediaId || reason == Player.MEDIA_ITEM_TRANSITION_REASON_AUTO) {
-                    lastAppliedTrackMediaId = mediaId
-                    needsTrackEqReapply = true
-                    if (player.playbackState == Player.STATE_READY && EqualizerBridge.lastEnabled == true) {
-                        syncEqualizerState(forceRecreate = true)
-                    }
-                }
+                if (player.volume < 0.99f) player.volume = 1f
             }
 
             override fun onPlaybackStateChanged(playbackState: Int) {
-                if (playbackState == Player.STATE_READY) {
-                    if (needsTrackEqReapply || !isEqualizerHealthy()) {
-                        syncEqualizerState(forceRecreate = needsTrackEqReapply)
-                    }
+                if (playbackState == Player.STATE_READY && player.volume < 0.99f) {
+                    player.volume = 1f
                 }
             }
 
             override fun onIsPlayingChanged(isPlaying: Boolean) {
-                if (isPlaying && (needsTrackEqReapply || !isEqualizerHealthy())) {
-                    syncEqualizerState(forceRecreate = needsTrackEqReapply)
-                }
                 if (isPlaying) {
+                    if (player.volume < 0.99f) player.volume = 1f
                     startLiveResumeSnapshotLoop(player)
                 } else {
                     snapshotJob?.cancel()
@@ -187,7 +178,6 @@ class AurenPlaybackService : MediaSessionService() {
             }
         })
         exoPlayer = player
-        activeAudioSessionId = player.audioSessionId
 
         val sessionActivityIntent = Intent(this, MainActivity::class.java).apply {
             flags = Intent.FLAG_ACTIVITY_SINGLE_TOP
@@ -207,22 +197,7 @@ class AurenPlaybackService : MediaSessionService() {
             .setBitmapLoader(fallbackBitmapLoader)
             .build()
 
-        EqualizerBridge.bind(
-            onToggle = {
-                syncEqualizerState(forceRecreate = false)
-            },
-            onPreset = {
-                syncEqualizerState(forceRecreate = false)
-            },
-            onCustomBands = {
-                syncEqualizerState(forceRecreate = false)
-            },
-            onReapply = { forceRecreate ->
-                syncEqualizerState(forceRecreate = forceRecreate)
-            },
-        )
-
-        // Hydrate EQ state immediately if the service starts independently of MainActivity.
+        // Hydrate EQ snapshot immediately if the service starts independently of MainActivity.
         serviceScope.launch {
             val saved = runCatching { app.container.settingsStore.settings.first() }.getOrNull()
             if (saved != null && EqualizerBridge.lastEnabled == null) {
@@ -231,117 +206,8 @@ class AurenPlaybackService : MediaSessionService() {
                     preset = saved.equalizerPreset,
                     customBands = saved.equalizerCustomBands,
                 )
-            } else {
-                syncEqualizerState(forceRecreate = false)
             }
         }
-    }
-
-    private fun isEqualizerHealthy(): Boolean {
-        val desiredEnabled = EqualizerBridge.lastEnabled ?: return true
-        val eq = equalizer ?: return !desiredEnabled
-        return runCatching {
-            eq.hasControl() && eq.enabled == desiredEnabled
-        }.getOrDefault(false)
-    }
-
-    private fun createEqualizer(sessionId: Int): Equalizer? {
-        return runCatching {
-            Equalizer(EQ_PRIORITY, sessionId)
-        }.recoverCatching {
-            Equalizer(0, sessionId)
-        }.onFailure { err ->
-            Log.w(TAG, "Unable to attach Equalizer for session=$sessionId", err)
-        }.getOrNull()
-    }
-
-    private fun releaseEqualizer() {
-        runCatching { equalizer?.release() }
-        equalizer = null
-    }
-
-    /**
-     * Ensures the hardware Equalizer matches [EqualizerBridge]'s current snapshot.
-     * Always writes band levels BEFORE enabling the effect so Android AudioEffect DSPs
-     * never latch onto stale/zeroed coefficients or drop into flat attenuated state.
-     */
-    private fun syncEqualizerState(forceRecreate: Boolean) {
-        val playerSession = exoPlayer?.audioSessionId ?: C.AUDIO_SESSION_ID_UNSET
-        val sessionId = if (playerSession != C.AUDIO_SESSION_ID_UNSET && playerSession > 0) {
-            playerSession
-        } else {
-            activeAudioSessionId
-        }
-        if (sessionId == C.AUDIO_SESSION_ID_UNSET || sessionId <= 0) return
-
-        val desiredEnabled = EqualizerBridge.lastEnabled ?: false
-        val desiredBands = EqualizerBridge.resolveActiveBands()
-
-        if (!desiredEnabled) {
-            val existing = equalizer
-            if (existing != null) {
-                runCatching {
-                    if (existing.hasControl()) {
-                        existing.enabled = false
-                    }
-                }.onFailure { err ->
-                    Log.w(TAG, "Failed to disable Equalizer cleanly", err)
-                }
-            }
-            activeAudioSessionId = sessionId
-            needsTrackEqReapply = false
-            return
-        }
-
-        val sessionChanged = sessionId != activeAudioSessionId
-        val lostControl = equalizer?.let { eq ->
-            runCatching { !eq.hasControl() }.getOrDefault(true)
-        } ?: true
-
-        if (forceRecreate || sessionChanged || equalizer == null || lostControl) {
-            releaseEqualizer()
-            activeAudioSessionId = sessionId
-            equalizer = createEqualizer(sessionId)
-        }
-
-        var eq = equalizer ?: return
-        val applied = applyBandsAndEnable(eq, desiredBands)
-        if (!applied && !forceRecreate) {
-            // Single recovery retry if the existing instance lost control or rejected updates on track switch.
-            releaseEqualizer()
-            equalizer = createEqualizer(sessionId)
-            eq = equalizer ?: return
-            applyBandsAndEnable(eq, desiredBands)
-        }
-        needsTrackEqReapply = false
-    }
-
-    private fun applyBandsAndEnable(eq: Equalizer, normalizedBands: List<Float>): Boolean {
-        return runCatching {
-            if (!eq.hasControl()) return false
-            val bandCount = eq.numberOfBands.toInt()
-            if (bandCount <= 0) return false
-            val range = eq.bandLevelRange
-            val minMb = range[0].toInt()
-            val maxMb = range[1].toInt()
-
-            // Write all band levels FIRST while configuring the DSP filter bank.
-            for (b in 0 until bandCount) {
-                val level = EqualizerBridge.mapBandLevelMillibels(
-                    normalizedBands = normalizedBands,
-                    bandIndex = b,
-                    bandCount = bandCount,
-                    minMb = minMb,
-                    maxMb = maxMb,
-                ).toShort()
-                eq.setBandLevel(b.toShort(), level)
-            }
-            // Enable AFTER bands are latched so the DSP initializes with the exact curve.
-            eq.enabled = true
-            eq.enabled
-        }.onFailure { err ->
-            Log.w(TAG, "Failed to apply Equalizer bands", err)
-        }.getOrDefault(false)
     }
 
     override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaSession? = mediaSession
@@ -451,7 +317,6 @@ class AurenPlaybackService : MediaSessionService() {
         snapshotJob?.cancel()
         snapshotJob = null
         EqualizerBridge.clear()
-        releaseEqualizer()
         serviceScope.cancel()
         mediaSession?.run {
             player.release()
@@ -479,7 +344,6 @@ class AurenPlaybackService : MediaSessionService() {
 
     companion object {
         private const val TAG = "AurenPlaybackService"
-        private const val EQ_PRIORITY = 1000
         const val CHANNEL_ID = "auren_playback"
         const val NOTIFICATION_ID = 1001
         @Volatile
@@ -488,6 +352,13 @@ class AurenPlaybackService : MediaSessionService() {
 }
 
 object EqualizerBridge {
+    data class EqSnapshot(
+        val enabled: Boolean = false,
+        val bands: List<Float> = listOf(0f, 0f, 0f, 0f, 0f),
+    )
+
+    private val snapshotRef = java.util.concurrent.atomic.AtomicReference(EqSnapshot())
+
     @Volatile var lastEnabled: Boolean? = null
     @Volatile var lastPreset: String? = null
     @Volatile var lastCustomBands: List<Float>? = null
@@ -500,6 +371,15 @@ object EqualizerBridge {
     val availablePresets = listOf("Flat", "Warmth", "Bass Boost", "Vocal", "Acoustic", "Rock")
     const val CUSTOM_PRESET = "Custom"
     const val MAX_DB_DISPLAY = 15f
+
+    /** Lock-free snapshot read by the ExoPlayer DSP audio thread. */
+    fun currentSnapshot(): EqSnapshot = snapshotRef.get()
+
+    private fun publishSnapshot() {
+        val enabled = lastEnabled ?: false
+        val bands = resolveActiveBands()
+        snapshotRef.set(EqSnapshot(enabled = enabled, bands = bands))
+    }
 
     fun presetBands(preset: String): List<Float> = when (preset.lowercase()) {
         "warmth", "crimson warmth" -> listOf(0.36f, 0.18f, -0.04f, 0.08f, 0.24f)
@@ -590,11 +470,12 @@ object EqualizerBridge {
         customBandsCallback = onCustomBands
         reapplyCallback = onReapply
         if (lastEnabled != null) {
+            publishSnapshot()
             reapplyCallback?.invoke(false)
         }
     }
 
-    /** Atomically updates the active EQ snapshot and re-syncs the bound playback service. */
+    /** Atomically updates the active EQ snapshot for the real-time ExoPlayer DSP processor. */
     fun syncSnapshot(enabled: Boolean, preset: String, customBands: List<Float>) {
         lastEnabled = enabled
         lastPreset = preset
@@ -603,15 +484,18 @@ object EqualizerBridge {
         } else {
             presetBands(preset)
         }
+        publishSnapshot()
         reapplyCallback?.invoke(false) ?: toggleCallback?.invoke(enabled)
     }
 
     fun reapply(forceRecreate: Boolean = false) {
+        publishSnapshot()
         reapplyCallback?.invoke(forceRecreate)
     }
 
     fun setEnabled(enabled: Boolean) {
         lastEnabled = enabled
+        publishSnapshot()
         toggleCallback?.invoke(enabled)
     }
 
@@ -620,6 +504,7 @@ object EqualizerBridge {
         if (!preset.equals(CUSTOM_PRESET, ignoreCase = true)) {
             lastCustomBands = presetBands(preset)
         }
+        publishSnapshot()
         presetCallback?.invoke(preset)
     }
 
@@ -627,6 +512,7 @@ object EqualizerBridge {
         val clamped = clampBands(bands)
         lastCustomBands = clamped
         lastPreset = CUSTOM_PRESET
+        publishSnapshot()
         customBandsCallback?.invoke(clamped)
     }
 

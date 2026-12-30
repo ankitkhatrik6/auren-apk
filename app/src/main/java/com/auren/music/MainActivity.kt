@@ -138,6 +138,7 @@ private fun AurenRoot(container: com.auren.music.di.AurenAppContainer) {
     val downloadsMap by libraryVm.downloadsMap.collectAsStateWithLifecycle()
     val detailState by detailVm.uiState.collectAsStateWithLifecycle()
     val libMessage by libraryVm.statusMessage.collectAsStateWithLifecycle()
+    val spotifyImportState by libraryVm.spotifyImportState.collectAsStateWithLifecycle()
     val settingsMessage by settingsVm.statusMessage.collectAsStateWithLifecycle()
     val journeyState by journeyVm.uiState.collectAsStateWithLifecycle()
     val journeyTrackingState by journeyVm.trackingState.collectAsStateWithLifecycle()
@@ -201,6 +202,7 @@ private fun AurenRoot(container: com.auren.music.di.AurenAppContainer) {
     var openPlayerInQueue by remember { mutableStateOf(false) }
     var showQuickAdd by remember { mutableStateOf(false) }
     var showCreatePlaylist by remember { mutableStateOf(false) }
+    var showSpotifyImport by remember { mutableStateOf(false) }
     var showSaveQueueDialog by remember { mutableStateOf(false) }
     var optionsTrack by remember { mutableStateOf<Track?>(null) }
     var addToPlaylistTrack by remember { mutableStateOf<Track?>(null) }
@@ -572,6 +574,11 @@ private fun AurenRoot(container: com.auren.music.di.AurenAppContainer) {
                                             scope.launch { snackbarHostState.showSnackbar(msg) }
                                         }
                                     },
+                                    onAddSuggestedTrack = { track ->
+                                        detailVm.addSuggestedTrackToLocalPlaylist(track)
+                                        scope.launch { snackbarHostState.showSnackbar("Added '${track.title}'") }
+                                    },
+                                    onRefreshSuggestions = detailVm::refreshPlaylistSuggestions,
                                     downloadsMap = downloadsMap,
                                     onDownloadTracks = libraryVm::downloadTracks,
                                     onRemoveDownloads = libraryVm::removeDownloads,
@@ -664,6 +671,10 @@ private fun AurenRoot(container: com.auren.music.di.AurenAppContainer) {
                                                 container.playerController.playTrack(target, completedTracks.ifEmpty { listOf(target) })
                                             },
                                             onRetryWaitingDownloads = libraryVm::retryWaitingDownloads,
+                                            onImportSpotify = {
+                                                libraryVm.resetSpotifyImport()
+                                                showSpotifyImport = true
+                                            },
                                         )
                                         TopDestination.HISTORY -> HistoryScreen(
                                             entries = historyTimeline,
@@ -802,27 +813,47 @@ private fun AurenRoot(container: com.auren.music.di.AurenAppContainer) {
                     )
                 }
 
+                if (showSpotifyImport) {
+                    com.auren.music.ui.components.SpotifyImportSheet(
+                        state = spotifyImportState,
+                        onStartImport = libraryVm::startSpotifyImport,
+                        onCancel = {
+                            libraryVm.cancelSpotifyImport()
+                            showSpotifyImport = false
+                        },
+                        onRetry = libraryVm::resetSpotifyImport,
+                        onDismiss = {
+                            libraryVm.cancelSpotifyImport()
+                            showSpotifyImport = false
+                        },
+                        onCompletedOpenPlaylist = { playlistId ->
+                            showSpotifyImport = false
+                            libraryVm.resetSpotifyImport()
+                            selectedDest = TopDestination.LIBRARY
+                            libraryVm.selectTab(LibraryTab.PLAYLISTS)
+                            openLocalPlaylistDetail(playlistId)
+                        },
+                    )
+                }
+
                 if (showCreatePlaylist) {
-                    val seedArtUrls = recentTracks.mapNotNull { it.artworkUrl }.distinct()
                     CreatePlaylistDialog(
-                        canAutoCollage = seedArtUrls.isNotEmpty(),
+                        canAutoCollage = false,
                         onDismiss = { showCreatePlaylist = false },
                         onConfirm = { name ->
                             showCreatePlaylist = false
-                            libraryVm.createPlaylist(name)
-                            selectedDest = TopDestination.LIBRARY
-                            libraryVm.selectTab(LibraryTab.PLAYLISTS)
+                            libraryVm.createPlaylist(
+                                name = name,
+                                onCreated = { newId -> openLocalPlaylistDetail(newId) },
+                            )
                         },
                         onConfirmWithCover = { name, choice, uri ->
                             showCreatePlaylist = false
-                            val autoUrls = if (choice == com.auren.music.ui.components.PlaylistCoverChoice.AUTO_COLLAGE) seedArtUrls else emptyList()
                             libraryVm.createPlaylist(
                                 name = name,
                                 coverUri = if (choice == com.auren.music.ui.components.PlaylistCoverChoice.CUSTOM_PHOTO) uri else null,
-                                autoCoverSeedUrls = autoUrls,
+                                onCreated = { newId -> openLocalPlaylistDetail(newId) },
                             )
-                            selectedDest = TopDestination.LIBRARY
-                            libraryVm.selectTab(LibraryTab.PLAYLISTS)
                         },
                     )
                 }
