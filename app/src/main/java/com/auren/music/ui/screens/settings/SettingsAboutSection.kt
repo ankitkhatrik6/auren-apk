@@ -232,17 +232,17 @@ fun AboutSettingsContent(
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
                 Text(
-                    text = "AUREN is an open-source music player for Android, built to make everyday listening feel personal, focused, and effortless. It brings your music library, discovery, playback, synchronized lyrics, and listening controls together in one thoughtfully designed app.",
+                    text = "AUREN is an open-source music player for Android, built around Journey: a listening experience that connects your music to the places and moments you move through. Start a Journey and AUREN can shape a soundtrack around your route, the atmosphere, and the way your trip unfolds.",
                     style = MaterialTheme.typography.bodySmall.copy(lineHeight = 19.sp),
                     color = AurenTextSecondary,
                 )
                 Text(
-                    text = "Designed around your library and your taste, AUREN combines smooth playback, useful recommendations, offline listening, journey-aware features, and a customizable equalizer. Its interface keeps the music in focus while giving you clear control over how you listen.",
+                    text = "Journey is AUREN’s signature feature. It brings location-aware listening, route tracking, and a soundtrack that can respond to your trip together, while preserving the simple controls you need on the move. You can also revisit Journey memories and keep listening when connectivity is limited.",
                     style = MaterialTheme.typography.bodySmall.copy(lineHeight = 19.sp),
                     color = AurenTextSecondary,
                 )
                 Text(
-                    text = "AUREN is developed as an open-source project. The goal is a capable, carefully crafted listening experience that respects your choices and stays straightforward to use.",
+                    text = "Alongside Journey, AUREN gives you your music library, discovery, synchronized lyrics, offline listening, and playback controls in one focused app. It is developed as an open-source project, with Journey at the heart of a more personal way to listen while you travel.",
                     style = MaterialTheme.typography.bodySmall.copy(lineHeight = 19.sp),
                     color = AurenTextSecondary,
                 )

@@ -21,15 +21,12 @@ import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.border
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.ArrowDownward
-import androidx.compose.material.icons.filled.ArrowUpward
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.DownloadDone
@@ -48,6 +45,8 @@ import androidx.compose.material.icons.outlined.FavoriteBorder
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -121,6 +120,7 @@ fun DetailScreen(
     BackHandler(onBack = onBack)
     val extras = LocalAurenColors.current
     var showRename by remember { mutableStateOf(false) }
+    var trackMenuKey by remember { mutableStateOf<String?>(null) }
 
     Box(
         modifier = modifier
@@ -427,25 +427,27 @@ fun DetailScreen(
                             }
                         }
                     }
-                    itemsIndexed(tracks, key = { _, t -> t.compositeKey }) { idx, t ->
-                        Row(verticalAlignment = Alignment.CenterVertically) {
+                    items(tracks, key = { t -> t.compositeKey }) { t ->
+                        Box {
                             TrackListRow(
                                 track = t,
                                 isPlayingNow = t.compositeKey == currentTrackKey,
                                 isDownloaded = downloadsMap[t.compositeKey]?.state == DownloadState.COMPLETED,
                                 onClick = { onPlayTrack(t, tracks) },
-                                onMoreClick = { onRemoveLocalTrack(t.compositeKey) },
-                                modifier = Modifier.weight(1f),
+                                onMoreClick = { trackMenuKey = t.compositeKey },
                             )
-                            if (idx > 0) {
-                                IconButton(onClick = { onMoveLocalTrack(idx, idx - 1) }) {
-                                    Icon(Icons.Filled.ArrowUpward, "Move up", modifier = Modifier.size(18.dp))
-                                }
-                            }
-                            if (idx < tracks.lastIndex) {
-                                IconButton(onClick = { onMoveLocalTrack(idx, idx + 1) }) {
-                                    Icon(Icons.Filled.ArrowDownward, "Move down", modifier = Modifier.size(18.dp))
-                                }
+                            DropdownMenu(
+                                expanded = trackMenuKey == t.compositeKey,
+                                onDismissRequest = { trackMenuKey = null },
+                            ) {
+                                DropdownMenuItem(
+                                    text = { Text("Remove from playlist") },
+                                    leadingIcon = { Icon(Icons.Filled.Delete, null) },
+                                    onClick = {
+                                        trackMenuKey = null
+                                        onRemoveLocalTrack(t.compositeKey)
+                                    },
+                                )
                             }
                         }
                     }
