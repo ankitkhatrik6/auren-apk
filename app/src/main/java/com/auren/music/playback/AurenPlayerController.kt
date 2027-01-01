@@ -331,13 +331,19 @@ class AurenPlayerController(
 
             override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
                 val now = SystemClock.elapsedRealtime()
-                val idx = player.currentMediaItemIndex
                 val queue = _state.value.queue
-                if (idx !in queue.indices) return
-                val item = queue[idx]
                 val eventMediaId = mediaItem?.mediaId
-                // Ignore IPC lag where MediaItem and queue index haven't converged yet.
-                if (eventMediaId != null && eventMediaId != item.track.compositeKey) return
+                val playerIndex = player.currentMediaItemIndex
+                // During IPC transitions, the index can lead or lag the item callback. Match the
+                // actual transitioned media ID first so UI metadata follows the audio item.
+                val idx = when {
+                    eventMediaId.isNullOrEmpty() -> playerIndex.takeIf { it in queue.indices } ?: return
+                    playerIndex in queue.indices && queue[playerIndex].track.compositeKey == eventMediaId -> playerIndex
+                    else -> queue.indexOfFirst { it.track.compositeKey == eventMediaId }
+                        .takeIf { it in queue.indices }
+                        ?: return
+                }
+                val item = queue[idx]
                 if (transitionGuard.shouldIgnoreTransition(eventMediaId, reason, now)) return
 
                 val changed = idx != _state.value.currentIndex
